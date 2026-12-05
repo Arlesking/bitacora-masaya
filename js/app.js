@@ -171,7 +171,7 @@ async function ejecutar(op) {
   const hora = op.guardada ? op.en : undefined;
   if (op.tipo === "novedad") {
     await paso(sb.from("novedades").insert({ ...d, creado_en: hora }), true);
-    await paso(sb.from("novedad_lecturas").upsert({ novedad_id: d.id, perfil_id: S.user.id }, { onConflict: "novedad_id,perfil_id", ignoreDuplicates: true }));
+    await paso(sb.from("novedad_lecturas").upsert({ novedad_id: d.id, perfil_id: S.user.id }, { onConflict: "novedad_id,perfil_id" }));
   } else if (op.tipo === "comentario") {
     await paso(sb.from("comentarios").insert({ id: d.id, novedad_id: d.novedad_id ?? null, tarea_id: d.tarea_id ?? null, autor_id: S.user.id, texto: d.texto, creado_en: hora }), true);
     if (d.seguimiento) await paso(sb.from("novedades").update({ estado: "seguimiento" }).eq("id", d.novedad_id).eq("estado", "abierta"));
@@ -535,6 +535,7 @@ function pintarBarra() {
 }
 function ocultarBarra() {
   document.getElementById("barra").hidden = true;
+  document.getElementById("franja").hidden = true;
   document.getElementById("menu").hidden = true;
 }
 
@@ -573,6 +574,9 @@ async function enrutar() {
   }
   app.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  if (S.hotel && !["entrar", "hotel"].includes(nombre)) {
+    cargarAvisos().then(() => { if (rutaActual() !== nombre) return; pintarFranja(nombre); antesDeEmpezar(); }).catch(() => {});
+  } else pintarFranja(nombre);
 }
 
 // ===== Entrada =====
@@ -759,19 +763,49 @@ function paraTexto(n) {
   return "Todo el hotel";
 }
 
+// Hace cuánto, corto: "hace 20 min", "hace 3 h", "hace 2 días"
+function haceTexto(ts) {
+  const min = Math.max(0, Math.round((Date.now() - new Date(ts)) / 60000));
+  if (min < 1) return "ahora";
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "hace 1 día" : `hace ${d} días`;
+}
+const ESTADO_HIZO = { abierta: "la reabrió", seguimiento: "la pasó a En seguimiento", cerrada: "la cerró", anulada: "la anuló" };
+// Lo último que pasó con la novedad, para verlo sin abrirla (migración 023 lo guarda en mov_*)
+function ultimoMovimiento(n) {
+  if (!n.mov_en || n.mov_que === "creada" || n.pendiente) return "";
+  const quien = n.mov_por === S.user.id ? "Tú" : nombreDe(n.mov_por);
+  const que = n.mov_que === "estado" ? `${quien} ${ESTADO_HIZO[n.estado] ?? "cambió el estado"}` : quien;
+  return `<div class="ult ${n.nuevoSeg ? "nuevo" : ""}"><b>${esc(que)}, ${haceTexto(n.mov_en)}${n.mov_texto ? ":" : ""}</b> ${esc(n.mov_texto ?? "")}</div>`;
+}
+// Alerta de olvido: abierta y sin ninguna respuesta desde hace 2 h, o un día sin movimiento
+function alertaOlvido(n) {
+  if (n.pendiente || !["abierta", "seguimiento"].includes(n.estado)) return "";
+  const horas = (Date.now() - new Date(n.mov_en ?? n.creado_en)) / 36e5;
+  if (n.estado === "abierta" && !n.seguimientos && horas >= 2) return `<div class="ult olvido">Sin respuesta ${haceTexto(n.creado_en)}</div>`;
+  if (horas >= 24) return `<div class="ult olvido">Sin movimiento ${haceTexto(n.mov_en)}</div>`;
+  return "";
+}
+
 // Solo se muestra lo que se sale de lo normal: urgencia alta o crítica, y estado distinto de "Abierta"
 function tarjetaNovedad(n, noLeida = false) {
   const color = n.tipo?.color ?? "#6b7280", tipo = n.tipo?.nombre ?? "Novedad";
   const urgente = URGENTE.includes(n.urgencia);
+  const segs = n.seguimientos ?? 0;
   return `<a class="tarjeta nov ${urgente ? "urg-" + n.urgencia : ""} ${noLeida ? "no-leida" : ""} ${n.estado === "anulada" ? "anulada" : ""}" style="--tipo:${esc(color)}" href="#/novedad/${n.id}">
     ${iconoTipo(tipo)}
     <div class="cuerpo">
       <div class="fila entre"><span class="titulo">${noLeida ? `<span class="punto" title="Sin leer"></span>` : ""}${esc(n.lugar ? lugarTexto(n.lugar) : tipo)}</span>
         <span class="fila">${urgente ? `<span class="urg">${URG[n.urgencia]}</span>` : ""}
-        ${n.pendiente ? `<span class="chip pend-chip">Pendiente de enviar</span>` : n.estado !== "abierta" ? `<span class="chip estado">${EST_N[n.estado]}</span>` : ""}
+        ${n.pendiente ? `<span class="chip pend-chip">Pendiente de enviar</span>` : noLeida && n.nuevoSeg ? `<span class="chip nuevo-seg">Nuevo seguimiento</span>`
+          : n.estado !== "abierta" ? `<span class="chip estado">${EST_N[n.estado]}</span>` : ""}
         ${n.hotel_id !== S.hotel.id ? `<span class="chip grupo">${esc(hotelDe(n.hotel_id))}</span>` : n.compartida_grupo ? `<span class="chip grupo">Compartida</span>` : ""}</span></div>
       <p class="desc">${esc(n.descripcion.length > 160 ? n.descripcion.slice(0, 160) + "…" : n.descripcion)}</p>
-      <div class="meta">${iconoFotos(n)}${n.lugar ? esc(tipo) + " · " : ""}${esc(n.autor?.nombre ?? "Alguien")} · ${fecha(n.creado_en)} · ${esc(paraTexto(n))}</div>
+      <div class="meta">${iconoFotos(n)}${n.lugar ? esc(tipo) + " · " : ""}${esc(n.autor?.nombre ?? "Alguien")} · ${fecha(n.creado_en)} · ${esc(paraTexto(n))}${segs ? ` · ${segs} ${segs === 1 ? "seguimiento" : "seguimientos"}` : ""}</div>
+      ${ultimoMovimiento(n)}${alertaOlvido(n)}
     </div>
   </a>`;
 }
@@ -805,17 +839,31 @@ function tarjetaTarea(t) {
 
 // ===== Contadores del menú =====
 const HACE_3_DIAS = () => new Date(Date.now() - 3 * 864e5).toISOString();
-// Novedades de los últimos 3 días que otra persona escribió y yo no he leído
+// Por leer: lo que otra persona escribió o movió (un seguimiento, un cambio de estado) después de la
+// última vez que la abrí. Entran las movidas en los últimos 3 días y las que sigo de las últimas 2 semanas.
+// n.nuevoSeg marca las que ya había leído y vuelven por un movimiento nuevo.
 async function novedadesSinLeer() {
-  const desde = HACE_3_DIAS();
-  const [novs, leidas] = await Promise.all([
-    q(visibles(sb.from("novedades").select(SEL_NOV)).gte("creado_en", desde).neq("estado", "anulada")
-      .neq("autor_id", S.user.id).order("creado_en", { ascending: false }).limit(100)),
-    q(sb.from("novedad_lecturas").select("novedad_id").eq("perfil_id", S.user.id).gte("leido_en", desde)),
+  const desde = HACE_3_DIAS(), sigoDesde = new Date(Date.now() - 14 * 864e5).toISOString();
+  const sigo = await misSeguidas().catch(() => []);
+  const [recientes, seguidas] = await Promise.all([
+    q(visibles(sb.from("novedades").select(SEL_NOV)).gte("mov_en", desde).neq("estado", "anulada")
+      .order("mov_en", { ascending: false }).limit(150)),
+    sigo.length ? q(sb.from("novedades").select(SEL_NOV).in("id", sigo.slice(0, 150)).gte("mov_en", sigoDesde).neq("estado", "anulada")) : [],
   ]);
-  const leidasSet = new Set(leidas.map((l) => l.novedad_id));
-  return soloVisibles(novs).filter((n) => !leidasSet.has(n.id));
+  const porId = new Map([...recientes, ...seguidas].map((n) => [n.id, n]));
+  const novs = soloVisibles([...porId.values()]).filter((n) => n.mov_por !== S.user.id);
+  if (!novs.length) return [];
+  const lect = await q(sb.from("novedad_lecturas").select("novedad_id, leido_en").eq("perfil_id", S.user.id).in("novedad_id", novs.map((n) => n.id)));
+  const leida = new Map(lect.map((l) => [l.novedad_id, l.leido_en]));
+  return novs.filter((n) => !leida.has(n.id) || new Date(leida.get(n.id)) < new Date(n.mov_en))
+    .map((n) => ({ ...n, nuevoSeg: leida.has(n.id) }))
+    .sort((x, y) => new Date(y.mov_en) - new Date(x.mov_en));
 }
+// Ids de las novedades que sigo (las que escribí, las dirigidas a mí, las que comenté o seguí a mano)
+const misSeguidas = () => q(sb.from("novedad_seguidas").select("novedad_id").eq("perfil_id", S.user.id).eq("sigue", true)
+  .order("desde", { ascending: false }).limit(500)).then((r) => r.map((x) => x.novedad_id));
+// Marca como leídas (o vuelve a marcar: guarda la hora de esta lectura)
+const marcarLeidas = (ids) => q(sb.from("novedad_lecturas").upsert(ids.map((id) => ({ novedad_id: id, perfil_id: S.user.id })), { onConflict: "novedad_id,perfil_id" }));
 const misTareas = () => q(visibles(sb.from("tareas").select(SEL_TAR)).eq("asignada_a", S.user.id)
   .in("estado", ["pendiente", "en_curso"]).order("fecha_limite", { nullsFirst: false }));
 
@@ -883,11 +931,11 @@ function cuandoTexto(a) {
 const avisosVigentes = () => q(sb.from("avisos").select("*").eq("hotel_id", S.hotel.id).is("quitado_en", null)
   .gte("hasta", diaLocal()).order("hasta").order("creado_en"));
 
-function tarjetaAviso(a) {
+function tarjetaAviso(a, info) {
   const puede = puedoAvisar(a.areas);
   return `<${puede ? `button type="button" data-aviso="${a.id}"` : "div"} class="aviso-t${empezo(a) ? "" : " programado"}">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>
-    <span><span class="aviso-txt">${esc(a.texto)}</span><small>${cuandoTexto(a)}${a.areas?.length ? " · Para " + esc(areasTexto(a.areas)) : ""}</small></span></${puede ? "button" : "div"}>`;
+    <span><span class="aviso-txt">${esc(a.texto)}</span><small>${cuandoTexto(a)}${a.areas?.length ? " · Para " + esc(areasTexto(a.areas)) : ""}</small>${quienVioHtml(info)}</span></${puede ? "button" : "div"}>`;
 }
 
 function abrirAviso(a, alGuardar) {
@@ -993,6 +1041,107 @@ function abrirAviso(a, alGuardar) {
   }, d);
 }
 
+// ===== Avisos en todas las pantallas =====
+// La franja de arriba muestra el aviso más importante que la persona no ha marcado como "Entendido".
+// Al entrar al hotel, los avisos sin ver salen primero en "Antes de empezar".
+// Quien creó el aviso, el jefe o líder de sus áreas y el gerente ven quién lo vio y quién falta.
+const PIN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>`;
+const claveVistos = () => "vistos:" + S.user.id;
+const vistosLocales = () => { try { return JSON.parse(leer(claveVistos()) ?? "[]"); } catch { return []; } };
+async function marcarVistos(ids) {
+  ids.forEach((id) => S.vistos.add(id));
+  try {
+    await q(sb.from("aviso_vistos").upsert(ids.map((id) => ({ aviso_id: id, perfil_id: S.user.id })), { onConflict: "aviso_id,perfil_id", ignoreDuplicates: true }));
+  } catch {
+    // Sin señal: se recuerda en el celular y se envía la próxima vez
+    guardar(claveVistos(), JSON.stringify([...new Set([...vistosLocales(), ...ids])]));
+  }
+}
+async function cargarAvisos() {
+  const todos = await avisosVigentes().catch(() => null);
+  if (!todos) return;  // sin señal: queda lo que ya estaba
+  S.avisos = todos.filter(empezo);
+  const ids = S.avisos.map((a) => a.id);
+  const vistos = ids.length ? await q(sb.from("aviso_vistos").select("aviso_id").eq("perfil_id", S.user.id).in("aviso_id", ids)).catch(() => []) : [];
+  const locales = vistosLocales();
+  S.vistos = new Set([...vistos.map((v) => v.aviso_id), ...locales]);
+  if (locales.length) { guardar(claveVistos(), null); marcarVistos(locales.filter((id) => ids.includes(id))); }
+}
+const avisosSinVer = () => (S.avisos ?? []).filter((a) => !S.vistos?.has(a.id));
+// En Mi turno no hace falta la franja: ahí está "Tener en cuenta" completo
+function pintarFranja(ruta) {
+  const el = document.getElementById("franja");
+  const avisos = S.avisos ?? [];
+  el.hidden = !S.hotel || !avisos.length || ["inicio", "entrar", "hotel"].includes(ruta);
+  if (el.hidden) return;
+  const sinVer = avisosSinVer();
+  el.classList.toggle("chica", !sinVer.length);
+  el.innerHTML = `${PIN_SVG}<span class="franja-txt">${sinVer.length ? esc(sinVer[0].texto)
+    : avisos.length === 1 ? "1 aviso vigente" : `${avisos.length} avisos vigentes`}</span>${sinVer.length ? `<b>${avisos.length === 1 ? "1 aviso" : avisos.length + " avisos"}</b>` : ""}`;
+  el.setAttribute("aria-label", `Tener en cuenta: ${avisos.length} ${avisos.length === 1 ? "aviso" : "avisos"}. Toca para verlos.`);
+}
+document.getElementById("franja").addEventListener("click", () => abrirAvisos());
+
+// ¿Puedo ver quién vio este aviso? Quien lo creó, quien maneja avisos de esas áreas y el gerente
+const veQuienVio = (a) => a.autor_id === S.user.id || puedoAvisar(a.areas) || todoElHotel();
+// Para quién es: las personas activas del hotel de esas áreas (o todas), más gerentes; sin contar a quien lo creó
+const destinatarios = (a) => S.personas.filter((p) => p.activa && p.id !== a.autor_id && (!a.areas?.length
+  || ["gerente", "admin"].includes(p.rol) || p.areas?.some((x) => a.areas.includes(x)) || a.areas.includes(p.area_id)));
+async function quienVio(avisos) {
+  const mios = avisos.filter(veQuienVio);
+  if (!mios.length) return {};
+  const filas = await q(sb.from("aviso_vistos").select("aviso_id, perfil_id").in("aviso_id", mios.map((a) => a.id))).catch(() => null);
+  if (!filas) return {};
+  return Object.fromEntries(mios.map((a) => {
+    const vieron = new Set(filas.filter((f) => f.aviso_id === a.id).map((f) => f.perfil_id));
+    const para = destinatarios(a);
+    return [a.id, { vieron: para.filter((p) => vieron.has(p.id)).length, total: para.length, faltan: para.filter((p) => !vieron.has(p.id)).map((p) => p.nombre) }];
+  }));
+}
+function quienVioHtml(info) {
+  if (!info || !info.total) return "";
+  const pct = Math.round(info.vieron / info.total * 100);
+  return `<div class="vistos"><div class="fila entre"><span>Lo vieron</span><b>${info.vieron} de ${info.total}</b></div>
+    <span class="barra-prog"><i style="width:${pct}%"></i></span>
+    ${info.faltan.length ? `<small>Faltan: ${esc(info.faltan.join(", "))}</small>` : `<small>Lo vieron todos.</small>`}</div>`;
+}
+
+async function abrirAvisos() {
+  const avisos = S.avisos ?? [];
+  const sinVer = avisosSinVer();
+  const info = await quienVio(avisos);
+  const d = dialogo(`<div class="hoja-asa" data-cerrar></div><h2 style="margin-top:0">Tener en cuenta</h2>
+    ${avisos.map((a) => `<div class="aviso-t ${S.vistos?.has(a.id) ? "" : "sin-ver"}">${PIN_SVG}
+      <span><span class="aviso-txt">${esc(a.texto)}</span><small>${cuandoTexto(a)}${a.areas?.length ? " · Para " + esc(areasTexto(a.areas)) : ""} · ${esc(nombreDe(a.autor_id))}</small>
+      ${quienVioHtml(info[a.id])}</span></div>`).join("") || `<p class="vacio">No hay avisos vigentes.</p>`}
+    <div class="acciones">${sinVer.length ? `<button class="btn ancho" id="entendido">Entendido</button>` : `<button class="btn sec ancho" data-cerrar>Cerrar</button>`}</div>`);
+  d.classList.add("hoja");
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.querySelector("[data-cerrar]:not(.hoja-asa)")?.addEventListener("click", () => d.close());
+  d.querySelector("#entendido")?.addEventListener("click", async () => {
+    await marcarVistos(sinVer.map((a) => a.id));
+    d.close(); pintarFranja(rutaActual());
+  });
+}
+
+// Al entrar al hotel: los avisos que la persona no ha visto, antes que nada (una vez por sesión)
+function antesDeEmpezar() {
+  const sinVer = avisosSinVer();
+  if (!sinVer.length || S.antesMostrado === S.hotel.id || document.querySelector("dialog[open]")) return;
+  S.antesMostrado = S.hotel.id;
+  const d = dialogo(`<h2 style="margin-top:0;color:var(--texto)">Antes de empezar</h2>
+    ${sinVer.map((a) => `<div class="aviso-t">${PIN_SVG}<span><span class="aviso-txt">${esc(a.texto)}</span>
+      <small>${cuandoTexto(a)}${a.areas?.length ? " · Para " + esc(areasTexto(a.areas)) : " · Todo el hotel"} · ${esc(nombreDe(a.autor_id))}</small></span></div>`).join("")}
+    <div class="acciones"><button class="btn ancho" id="entendido">Entendido</button></div>`);
+  d.classList.add("hoja", "antes");
+  d.querySelector("#entendido").addEventListener("click", async () => {
+    await marcarVistos(sinVer.map((a) => a.id));
+    d.close(); pintarFranja(rutaActual());
+    if (rutaActual() === "inicio") vInicio();
+  });
+}
+const rutaActual = () => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+
 // ===== Mi turno =====
 async function vInicio() {
   const [avisosTodos, sinLeer, misT, bandeja, urgentesTodas] = await Promise.all([
@@ -1007,6 +1156,7 @@ async function vInicio() {
       .order("creado_en", { ascending: false }).limit(20)),
   ]);
   const avisos = avisosTodos.filter(empezo);
+  const vioInfo = await quienVio(avisos);
   const programados = avisosTodos.filter((a) => !empezo(a) && puedoAvisar(a.areas))
     .sort((x, y) => x.desde.localeCompare(y.desde) || x.hasta.localeCompare(y.hasta));
   const checklist = S.area && usaModulo("checklist") ? await checklistDelTurno(S.area) : null;
@@ -1034,8 +1184,8 @@ async function vInicio() {
     </div>` : ""}
     ${avisos.length || areasParaAvisar().length ? `<div class="fila entre"><h2>Tener en cuenta</h2>
       ${areasParaAvisar().length ? `<button class="btn sec chico" id="aviso-nuevo">+ Agregar</button>` : ""}</div>
-      ${avisos.map(tarjetaAviso).join("") || `<p class="vacio chico">Nada por ahora. Agrega lo que el equipo deba recordar por unos días.</p>`}
-      ${programados.length ? `<details class="programados"><summary>Programados (${programados.length})</summary>${programados.map(tarjetaAviso).join("")}</details>` : ""}` : ""}
+      ${avisos.map((a) => tarjetaAviso(a, vioInfo[a.id])).join("") || `<p class="vacio chico">Nada por ahora. Agrega lo que el equipo deba recordar por unos días.</p>`}
+      ${programados.length ? `<details class="programados"><summary>Programados (${programados.length})</summary>${programados.map((a) => tarjetaAviso(a)).join("")}</details>` : ""}` : ""}
     <div class="contadores">
       <button type="button" class="contador ${sinLeer.length ? "ambar" : ""}" data-ir="sec-leer"><b>${sinLeer.length}</b><span>Por leer</span></button>
       <button type="button" class="contador ${mias.length ? "verde" : ""}" data-ir="sec-tareas"><b>${mias.length}</b><span>Mis tareas</span></button>
@@ -1043,7 +1193,7 @@ async function vInicio() {
     </div>
     <div class="fila entre" id="sec-leer"><h2>Entrega de turno: por leer (${sinLeer.length})</h2>
       ${sinLeer.length ? `<button class="btn sec chico" id="leer-todo">Marcar todo como leído</button>` : ""}</div>
-    ${sinLeer.length ? sinLeer.map((n) => tarjetaNovedad(n, true)).join("") : `<p class="vacio">Estás al día. No hay novedades nuevas de los últimos 3 días.</p>`}
+    ${sinLeer.length ? sinLeer.map((n) => tarjetaNovedad(n, true)).join("") : `<p class="vacio">Estás al día. No hay novedades ni seguimientos nuevos de los últimos 3 días.</p>`}
     ${alMenos("jefe_servicio") && urgentesLeidas.length ? `<h2>Urgentes abiertas</h2>${urgentesLeidas.map((n) => tarjetaNovedad(n)).join("")}` : ""}
     <h2 id="sec-tareas">Mis tareas (${mias.length})</h2>
     ${mias.length ? mias.map(tarjetaTarea).join("") : `<p class="vacio">No tienes tareas pendientes.</p>`}
@@ -1056,7 +1206,7 @@ async function vInicio() {
   app.querySelectorAll("[data-aviso]").forEach((b) => b.addEventListener("click", () =>
     abrirAviso(avisosTodos.find((a) => a.id === b.dataset.aviso), vInicio)));
   alClic("#leer-todo", async () => {
-    await q(sb.from("novedad_lecturas").upsert(sinLeer.map((n) => ({ novedad_id: n.id, perfil_id: S.user.id })), { onConflict: "novedad_id,perfil_id", ignoreDuplicates: true }));
+    await marcarLeidas(sinLeer.map((n) => n.id));
     aviso("Listo, todo leído.");
     vInicio();
   });
@@ -1064,11 +1214,15 @@ async function vInicio() {
 
 // ===== Novedades =====
 // Fichas de arriba: cada una es una vista lista para usar. "Más filtros" afina dentro de ella.
+// Esperan respuesta: abiertas sin ningún seguimiento. En seguimiento: alguien ya la está moviendo.
+const inicioDeHoy = () => new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
 const VISTAS = {
-  abiertas: { nombre: "Abiertas", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]) },
+  espera: { nombre: "Esperan respuesta", aplicar: (c) => c.eq("estado", "abierta").eq("seguimientos", 0) },
+  curso: { nombre: "En seguimiento", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).or("estado.eq.seguimiento,seguimientos.gt.0") },
+  cerradas: { nombre: "Cerradas hoy", aplicar: (c) => c.eq("estado", "cerrada").gte("mov_en", inicioDeHoy()) },
+  sigo: { nombre: "Las que sigo", aplicar: (c) => c.in("id", S.sigo?.length ? S.sigo.slice(0, 150) : ["00000000-0000-0000-0000-000000000000"]).neq("estado", "anulada") },
   urgentes: { nombre: "Urgentes", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).in("urgencia", URGENTE) },
   area: { nombre: "Mi área", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).overlaps("para_areas", S.misAreas), solo: () => !!S.misAreas.length && !todoElHotel() },
-  hoy: { nombre: "Hoy", aplicar: (c) => c.gte("creado_en", new Date(new Date().setHours(0, 0, 0, 0)).toISOString()).neq("estado", "anulada") },
   todas: { nombre: "Todas", aplicar: (c) => c },
 };
 // Igual que soloVisibles(), pero en la consulta, para que los conteos salgan bien
@@ -1085,15 +1239,22 @@ async function vNovedades(_, params) {
   VISTAS.area.nombre = S.misAreas.length > 1 ? "Mis áreas" : "Mi área";
   const vistas = Object.entries(VISTAS).filter(([, v]) => !v.solo || v.solo());
   const f = {
-    ver: VISTAS[params.get("ver")] ? params.get("ver") : "abiertas", tipo: params.get("tipo") ?? "", area: params.get("area") ?? "",
+    ver: VISTAS[params.get("ver")] ? params.get("ver") : params.get("ver") === "abiertas" ? "curso" : "espera", tipo: params.get("tipo") ?? "", area: params.get("area") ?? "",
     estado: params.get("estado") ?? "", texto: params.get("texto") ?? "", n: Number(params.get("n") ?? 50),
   };
+  S.sigo = await misSeguidas().catch(() => S.sigo ?? []);
   let c = VISTAS[f.ver].aplicar(deEsteHotel(visibles(sb.from("novedades").select(SEL_NOV, { count: "exact" }))))
-    .order("creado_en", { ascending: false }).limit(f.n);
+    .order("mov_en", { ascending: false }).limit(f.n);
   if (f.estado) c = c.eq("estado", f.estado);
   if (f.tipo) c = c.eq("tipo_id", f.tipo);
   if (f.area) c = c.contains("para_areas", [f.area]);
-  if (f.texto) { const t = f.texto.replace(/[%,()*]/g, " ").trim(); c = c.or(`descripcion.ilike.*${t}*,lugar.ilike.*${t}*`); }
+  if (f.texto) {
+    // También busca en los seguimientos
+    const t = f.texto.replace(/[%,()*]/g, " ").trim();
+    const enComs = t ? await q(sb.from("comentarios").select("novedad_id").not("novedad_id", "is", null).ilike("texto", `%${t}%`).limit(200)).catch(() => []) : [];
+    const ids = [...new Set(enComs.map((x) => x.novedad_id))];
+    c = c.or(`descripcion.ilike.*${t}*,lugar.ilike.*${t}*${ids.length ? `,id.in.(${ids.join(",")})` : ""}`);
+  }
   const [{ data: todas, count }, ...conteos] = await Promise.all([q(c),
     ...vistas.map(([, v]) => q(v.aplicar(deEsteHotel(visibles(sb.from("novedades").select("id", { count: "exact", head: true }))))).then((r) => r.count ?? 0))]);
   const novs = soloVisibles(todas);
@@ -1102,7 +1263,7 @@ async function vNovedades(_, params) {
   const finos = [f.tipo, f.area, f.estado].filter(Boolean).length;
   let dia = "";
   const lista = novs.map((n) => {
-    const d = diaDe(n.creado_en), cab = d !== dia ? `<h3 class="dia">${esc(d)}</h3>` : "";
+    const d = diaDe(n.mov_en ?? n.creado_en), cab = d !== dia ? `<h3 class="dia">${esc(d)}</h3>` : "";
     dia = d;
     return cab + tarjetaNovedad(n);
   }).join("");
@@ -1306,24 +1467,45 @@ function pasosEstado(pasos, nombres, actual) {
   return `<div class="estados" role="img" aria-label="Estado: ${esc(nombres[actual])}">${pasos.map((p, j) => `<div class="${j <= i ? "on" : ""}"><i></i>${esc(nombres[p])}</div>`).join("")}</div>`;
 }
 
+// Seguimiento de una novedad como conversación: cada comentario es una burbuja; los cambios
+// (estado, urgencia, a quién va) son rayitas en medio. Una línea marca lo nuevo desde mi última visita.
+function conversacionHtml(registro, coms, desde) {
+  const ev = registro.filter((r) => r.accion === "UPDATE")
+    .flatMap((r) => cambiosNovedad(r).map((x) => ({ ...x, en: r.en, por: r.perfil_id,
+      hizo: x.est && r.antes?.estado !== r.despues?.estado ? ESTADO_HIZO[r.despues?.estado] : null })));
+  for (const c of coms) ev.push({ com: c, en: c.creado_en, por: c.autor_id, pendiente: c.pendiente });
+  ev.sort((x, y) => (!!x.pendiente - !!y.pendiente) || (new Date(x.en) - new Date(y.en)));
+  if (!ev.length) return `<p class="vacio chico">Nadie ha hecho seguimiento todavía.</p>`;
+  const iNuevo = desde ? ev.findIndex((e) => !e.pendiente && e.por !== S.user.id && new Date(e.en) > new Date(desde)) : -1;
+  return `<div class="conversa">${ev.map((e, i) => {
+    const raya = i === iNuevo ? `<div class="raya nuevo">Nuevo desde tu última visita</div>` : "";
+    const quien = e.por === S.user.id ? "Tú" : quienHizo(e.por);
+    if (!e.com) return raya + `<div class="raya ${e.ok ? "ok" : ""}">${esc(e.hizo ? `${quien} ${e.hizo}` : `${quien} · ${e.q}`)} · ${fecha(e.en)}${e.texto ? `<br>${esc(e.texto)}` : ""}</div>`;
+    const yo = e.por === S.user.id;
+    return raya + `<div class="burbuja ${yo ? "yo" : ""}"><small>${yo ? "Tú" : esc(e.com.autor?.nombre ?? nombreDe(e.por))} · ${e.pendiente ? `<span class="chip pend-chip">Pendiente de enviar</span>` : fecha(e.en)}</small>
+      ${e.com.texto ? `<div class="desc">${esc(e.com.texto)}</div>` : ""}${fotosHtml(e.com.fotos ?? [], true)}</div>`;
+  }).join("")}</div>`;
+}
+
 async function vNovedad([id]) {
   // Una novedad escrita sin señal se muestra desde este celular hasta que se envíe
   const local = novedadesPendientes().find((x) => x.id === id);
-  const [n, comsServidor, lecturas, tareas, fotosServidor, registro] = local ? [local, [], [], [], [], []] : await Promise.all([
+  const [n, comsServidor, lecturas, tareas, fotosServidor, registro, seguida] = local ? [local, [], [], [], [], [], null] : await Promise.all([
     q(sb.from("novedades").select(SEL_NOV + ", turno:turnos(nombre)").eq("id", id).maybeSingle()),
     q(sb.from("comentarios").select("*, autor:perfiles(nombre)").eq("novedad_id", id).order("creado_en")),
     q(sb.from("novedad_lecturas").select("perfil_id, leido_en, perfil:perfiles(nombre)").eq("novedad_id", id).order("leido_en")),
     q(sb.from("tareas").select(SEL_TAR).eq("novedad_id", id)),
     q(sb.from("fotos").select("id, ruta, comentario_id, borrada_en").eq("novedad_id", id).order("creado_en")),
     registroDe("novedades", id),
+    q(sb.from("novedad_seguidas").select("sigue").eq("novedad_id", id).eq("perfil_id", S.user.id).maybeSingle()).catch(() => null),
   ]);
   if (!n) throw new Error("Esta novedad no existe o no tienes acceso a ella.");
   const fotos = [...fotosServidor, ...fotosPendientes("novedad_id", id)];
   const coms = [...comsServidor, ...comentariosPendientes("novedad_id", id)]
     .map((c) => ({ ...c, fotos: fotos.filter((f) => f.comentario_id === c.id) }));
-  if (!local && !lecturas.some((l) => l.perfil_id === S.user.id)) {
-    sb.from("novedad_lecturas").upsert({ novedad_id: id, perfil_id: S.user.id }, { onConflict: "novedad_id,perfil_id", ignoreDuplicates: true }).then(() => {});
-  }
+  // La última vez que la abrí marca dónde empieza lo nuevo; luego se guarda esta lectura
+  const miLectura = lecturas.find((l) => l.perfil_id === S.user.id)?.leido_en ?? null;
+  if (!local) marcarLeidas([id]).catch(() => {});
   const propia = n.hotel_id === S.hotel.id;
   const puedeEditar = !local && propia && (n.autor_id === S.user.id || alMenos("jefe_servicio"));
   // El operador cambia el estado de lo que le toca: sus áreas, lo dirigido a él y lo de todo el hotel
@@ -1332,9 +1514,14 @@ async function vNovedad([id]) {
   const puedeEstado = puedeEditar || (!local && propia && meToca);
   const color = n.tipo?.color ?? "#6b7280";
   const tareasAbiertas = tareas.filter((t) => ["pendiente", "en_curso"].includes(t.estado)).length;
+  const sigo = seguida ? seguida.sigue : false;
+  const viva = n.estado !== "anulada";
+  const puedeResolver = puedeEstado && n.estado !== "cerrada" && !tareasAbiertas;
+  const puedeAyuda = puedeEstado && n.estado !== "cerrada";
 
-  app.innerHTML = `<p><a href="#/novedades">← Novedades</a></p>
-    <div class="tarjeta borde-tipo ${n.estado === "anulada" ? "anulada" : ""}" style="--tipo:${esc(color)}">
+  app.innerHTML = `<div class="fila entre"><a href="#/novedades">← Novedades</a>
+      ${local ? "" : `<button type="button" class="chip seguir ${sigo ? "on" : ""}" id="seguir" aria-pressed="${sigo}">${sigo ? "Siguiendo ✓" : "Seguir"}</button>`}</div>
+    <div class="tarjeta borde-tipo ${n.estado === "anulada" ? "anulada" : ""}" style="--tipo:${esc(color)};margin-top:10px">
       <div class="fila"><span class="chip tipo">${esc(n.tipo?.nombre ?? "")}</span><span class="chip u-${n.urgencia}">${URG[n.urgencia]}</span>
         ${local ? `<span class="chip pend-chip">Pendiente de enviar</span>` : n.estado === "anulada" ? `<span class="chip estado">${EST_N[n.estado]}</span>` : ""}
         ${!propia ? `<span class="chip grupo">${esc(hotelDe(n.hotel_id))}</span>` : n.compartida_grupo ? `<span class="chip grupo">Compartida con el grupo</span>` : ""}</div>
@@ -1345,7 +1532,7 @@ async function vNovedad([id]) {
       <div class="meta">${esc(paraTexto(n))}${n.lugar ? " · " + esc(n.lugar) : ""}</div>
       ${n.estado === "anulada" ? `<p class="error-txt">Anulada: ${esc(n.motivo_anulacion)}</p>` : ""}
     </div>
-    ${puedeEstado && n.estado !== "anulada" ? `<div class="acciones">
+    ${puedeEstado && viva ? `<div class="acciones">
       ${n.estado !== "seguimiento" && n.estado !== "cerrada" ? `<button class="btn sec chico" data-estado="seguimiento">En seguimiento</button>` : ""}
       ${n.estado === "cerrada" ? `<button class="btn sec chico" data-estado="abierta">Reabrir</button>`
         : !tareasAbiertas ? `<button class="btn sec chico" data-estado="cerrada">Cerrar</button>` : ""}
@@ -1354,12 +1541,19 @@ async function vNovedad([id]) {
       ${tareasAbiertas && n.estado !== "cerrada" ? `<p class="ayuda">No se puede cerrar todavía: tiene ${tareasAbiertas} ${tareasAbiertas === 1 ? "tarea abierta" : "tareas abiertas"}. Se cerrará sola cuando se terminen.</p>` : ""}` : ""}
     ${tareas.length ? `<h2>Tareas creadas desde esta novedad</h2>${tareas.map(tarjetaTarea).join("")}` : ""}
     ${local ? `<p class="ayuda">Guardada en este celular. Se enviará sola cuando vuelva la señal; después podrás cambiarle el estado o convertirla en tarea.</p>` : ""}
-    <h2>Historial</h2>
-    ${historialHtml(registro, coms, cambiosNovedad, { q: "Escrita por " + (n.autor?.nombre ?? "Alguien"), en: n.creado_en, extra: paraTexto(n) })}
-    ${n.estado !== "anulada" ? `<form id="f-com"><label for="texto">Agregar seguimiento</label><textarea id="texto" name="texto" maxlength="2000" style="min-height:80px"></textarea>
-      <div class="acciones"><button class="btn" type="submit">Comentar</button><div id="fotos-com"></div></div></form>` : ""}
-    ${alMenos("jefe_servicio") && propia ? `<h2>Leída por (${lecturas.length})</h2>
-      <p class="meta">${lecturas.map((l) => `${esc(l.perfil?.nombre ?? "")} (${fecha(l.leido_en)})`).join(", ") || "Nadie todavía."}</p>` : ""}`;
+    <h2>Seguimiento${coms.length ? ` (${coms.length})` : ""}</h2>
+    ${conversacionHtml(registro, coms, miLectura)}
+    ${alMenos("jefe_servicio") && propia ? `<details class="leida-por"><summary>Leída por ${lecturas.length}</summary>
+      <p class="meta">${lecturas.map((l) => `${esc(l.perfil?.nombre ?? "")} (${fecha(l.leido_en)})`).join(", ") || "Nadie todavía."}</p></details>` : ""}
+    ${viva ? `<div class="escribir-caja">
+      ${local ? "" : `<div class="rapidos" role="group" aria-label="Respuestas rápidas">
+        <button type="button" class="rapido" id="r-igual">Sigue igual</button>
+        ${puedeResolver ? `<button type="button" class="rapido" id="r-resuelto">Ya se resolvió</button>` : ""}
+        ${puedeAyuda ? `<button type="button" class="rapido" id="r-ayuda">Necesito ayuda</button>` : ""}</div>`}
+      <form id="f-com" class="escribir"><label for="texto" class="oculto">Escribe un seguimiento</label>
+        <textarea id="texto" name="texto" maxlength="2000" rows="1" placeholder="Escribe aquí…"></textarea>
+        <div id="fotos-com"></div><button class="btn" type="submit">Enviar</button></form>
+      </div>` : ""}`;
 
   alClic("[data-estado]", async (b) => {
     await q(sb.from("novedades").update({ estado: b.dataset.estado }).eq("id", id));
@@ -1371,19 +1565,52 @@ async function vNovedad([id]) {
     await q(sb.from("novedades").update({ estado: "anulada", motivo_anulacion: motivo }).eq("id", id));
     aviso("Novedad anulada."); vNovedad([id]);
   });
+  alClic("#seguir", async () => {
+    await q(sb.from("novedad_seguidas").upsert({ novedad_id: id, perfil_id: S.user.id, sigue: !sigo }, { onConflict: "novedad_id,perfil_id" }));
+    aviso(sigo ? "Ya no la sigues." : "La sigues: sus movimientos te llegarán a Por leer."); vNovedad([id]);
+  });
+  // Un seguimiento escrito (o rápido). Sin señal queda guardado y se envía solo.
+  const comentar = async (texto, { seguimiento = puedeEstado && n.estado === "abierta", sel = null } = {}) => {
+    const comId = uuid();
+    const r = await enviarOGuardar({ tipo: "comentario", resumen: texto.slice(0, 120) || "Foto", datos: { id: comId, novedad_id: id, texto, seguimiento } });
+    const fotosPend = sel ? await guardarFotos(sel, { hotel_id: n.hotel_id, novedad_id: id, comentario_id: comId }).catch((err) => { aviso(err.message, true); return false; }) : false;
+    if (r.pendiente || fotosPend) aviso("Sin señal: quedó guardado en este celular y se enviará solo.");
+    return r;
+  };
+  alClic("#r-igual", async () => { await comentar("Sigue igual."); vNovedad([id]); });
+  alClic("#r-resuelto", async () => {
+    const nota = await confirmar("Se cerrará la novedad. Cuenta en pocas palabras qué se hizo.", { boton: "Cerrar novedad", pedir: "¿Qué se hizo?" });
+    if (!nota) return;
+    const r = await comentar("Resuelto: " + nota, { seguimiento: false });
+    if (r.pendiente) throw new Error("Sin señal: la nota quedó guardada, pero para cerrarla hace falta señal.");
+    await q(sb.from("novedades").update({ estado: "cerrada" }).eq("id", id));
+    aviso("Novedad cerrada."); vNovedad([id]);
+  });
+  alClic("#r-ayuda", async () => {
+    const que = await confirmar(URGENTE.includes(n.urgencia) ? "Quedará anotado en el seguimiento para que el equipo lo vea."
+      : "La novedad subirá a urgencia Alta y quedará anotado en el seguimiento.", { boton: "Pedir ayuda", pedir: "¿Qué necesitas?" });
+    if (!que) return;
+    const r = await comentar("Necesito ayuda: " + que);
+    if (!URGENTE.includes(n.urgencia)) {
+      if (r.pendiente) throw new Error("Sin señal: el pedido quedó guardado, pero la urgencia se sube cuando haya señal.");
+      await q(sb.from("novedades").update({ urgencia: "alta" }).eq("id", id));
+    }
+    aviso("Listo, pediste ayuda."); vNovedad([id]);
+  });
   cargarFotos();
   const fc = document.getElementById("f-com");
   const selCom = fc && selectorFotos(document.getElementById("fotos-com"), { chico: true });
-  if (fc) alEnviar(fc, async (d) => {
-    const texto = String(d.get("texto")).trim();
-    if (!texto && !selCom.fotos.length) { fc.texto.focus(); return; }
-    const comId = uuid();
-    const r = await enviarOGuardar({ tipo: "comentario", resumen: texto.slice(0, 120) || "Foto",
-      datos: { id: comId, novedad_id: id, texto, seguimiento: puedeEstado && n.estado === "abierta" } });
-    const fotosPend = await guardarFotos(selCom, { hotel_id: n.hotel_id, novedad_id: id, comentario_id: comId }).catch((err) => { aviso(err.message, true); return false; });
-    if (r.pendiente || fotosPend) aviso("Sin señal: quedó guardado en este celular y se enviará solo.");
-    vNovedad([id]);
-  });
+  if (fc) {
+    // El cuadro crece con el texto, hasta unas 6 líneas
+    const crecer = () => { fc.texto.style.height = "auto"; fc.texto.style.height = Math.min(fc.texto.scrollHeight, 160) + "px"; };
+    fc.texto.addEventListener("input", crecer);
+    alEnviar(fc, async (d) => {
+      const texto = String(d.get("texto")).trim();
+      if (!texto && !selCom.fotos.length) { fc.texto.focus(); return; }
+      await comentar(texto, { sel: selCom });
+      vNovedad([id]);
+    });
+  }
 }
 
 // ===== Tareas =====
