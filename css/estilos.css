@@ -383,3 +383,7 @@ main:has(.escribir-caja) { padding-bottom: 104px; }
 .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
 .escribir .agregar-foto { font-size: 0; gap: 0; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 50%; margin: 0; }
 .escribir .agregar-foto svg { width: 22px; height: 22px; }
+.sigo-fila { position: relative; margin-bottom: 10px; }
+.sigo-fila .tarjeta { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.dejar { display: block; width: 100%; border: 1px solid var(--borde); border-top: 0; border-radius: 0 0 var(--radio) var(--radio);
+  background: var(--superficie); color: var(--suave); font: inherit; font-size: .88rem; font-weight: 600; padding: 8px; min-height: 40px; cursor: pointer; }

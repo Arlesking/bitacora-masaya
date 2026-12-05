@@ -1220,7 +1220,8 @@ const VISTAS = {
   espera: { nombre: "Esperan respuesta", aplicar: (c) => c.eq("estado", "abierta").eq("seguimientos", 0) },
   curso: { nombre: "En seguimiento", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).or("estado.eq.seguimiento,seguimientos.gt.0") },
   cerradas: { nombre: "Cerradas hoy", aplicar: (c) => c.eq("estado", "cerrada").gte("mov_en", inicioDeHoy()) },
-  sigo: { nombre: "Las que sigo", aplicar: (c) => c.in("id", S.sigo?.length ? S.sigo.slice(0, 150) : ["00000000-0000-0000-0000-000000000000"]).neq("estado", "anulada") },
+  // Las cerradas salen solas de aquí (si alguien la reabre, vuelve); no hace falta dejar de seguirlas
+  sigo: { nombre: "Las que sigo", aplicar: (c) => c.in("id", S.sigo?.length ? S.sigo.slice(0, 150) : ["00000000-0000-0000-0000-000000000000"]).in("estado", ["abierta", "seguimiento"]) },
   urgentes: { nombre: "Urgentes", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).in("urgencia", URGENTE) },
   area: { nombre: "Mi área", aplicar: (c) => c.in("estado", ["abierta", "seguimiento"]).overlaps("para_areas", S.misAreas), solo: () => !!S.misAreas.length && !todoElHotel() },
   todas: { nombre: "Todas", aplicar: (c) => c },
@@ -1265,7 +1266,8 @@ async function vNovedades(_, params) {
   const lista = novs.map((n) => {
     const d = diaDe(n.mov_en ?? n.creado_en), cab = d !== dia ? `<h3 class="dia">${esc(d)}</h3>` : "";
     dia = d;
-    return cab + tarjetaNovedad(n);
+    // En "Las que sigo", cada una se deja de seguir desde la lista, sin abrirla
+    return cab + (f.ver === "sigo" ? `<div class="sigo-fila">${tarjetaNovedad(n)}<button type="button" class="dejar" data-dejar="${n.id}">Dejar de seguir</button></div>` : tarjetaNovedad(n));
   }).join("");
 
   app.innerHTML = `<h1>Novedades</h1>
@@ -1298,6 +1300,12 @@ async function vNovedades(_, params) {
   form.querySelectorAll("[data-ver]").forEach((b) => b.addEventListener("click", () => aplicar({ ver: b.dataset.ver })));
   form.addEventListener("submit", (e) => { e.preventDefault(); aplicar(); });
   alClic("#mas", () => aplicar({ n: f.n + 50 }));
+  alClic("[data-dejar]", async (b) => {
+    await q(sb.from("novedad_seguidas").upsert({ novedad_id: b.dataset.dejar, perfil_id: S.user.id, sigue: false }, { onConflict: "novedad_id,perfil_id" }));
+    b.closest(".sigo-fila").remove();
+    S.sigo = (S.sigo ?? []).filter((x) => x !== b.dataset.dejar);
+    aviso("Ya no la sigues.");
+  });
 }
 
 // Nueva novedad en 2 pasos: qué pasó (tipo) y el detalle, con el lugar opcional.
