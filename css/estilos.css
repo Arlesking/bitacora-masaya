@@ -332,3 +332,54 @@ dialog.dlg-foto { padding: 8px; max-width: 96vw; max-height: 96vh; background: #
 .ev .q { font-weight: 600; overflow-wrap: anywhere; }
 .ev .com { background: var(--superficie); border: 1px solid var(--borde); border-radius: 10px; padding: 6px 10px; margin-top: 6px; }
 .ev .com .desc { margin: 0; }
+
+/* Seguimiento visible (migración 023): último movimiento en la tarjeta y alerta de olvido */
+.ult { margin-top: 6px; padding: 6px 9px; border-radius: 9px; background: var(--marca-claro); font-size: .88rem; overflow-wrap: anywhere; }
+.ult b { color: var(--marca); font-weight: 700; }
+.ult.nuevo { background: #fdf1dc; }
+.ult.nuevo b { color: #a35a04; }
+.ult.olvido { background: #fdf1dc; color: #a35a04; font-weight: 700; }
+.chip.nuevo-seg { background: #fdf1dc; color: #a35a04; }
+
+/* Franja de avisos: arriba de todas las pantallas (menos Mi turno) */
+.franja { flex: 0 0 calc(100% + 32px); order: 4; margin: 8px -16px -10px; display: flex; align-items: center; gap: 8px;
+  border: 0; border-bottom: 1px solid #f0d98a; background: #fff7db; color: var(--texto); font: inherit; font-size: .92rem;
+  padding: 9px 16px; text-align: left; cursor: pointer; min-height: 44px; }
+.franja[hidden] { display: none; }
+.senal:not([hidden]) ~ .franja { margin-top: 10px; }
+.franja svg { width: 18px; height: 18px; color: #8a6a00; flex: none; }
+.franja-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.franja b { flex: none; background: #a35a04; color: #fff; border-radius: 999px; padding: 1px 9px; font-size: .8rem; }
+.franja.chica { background: var(--superficie); border-bottom-color: var(--borde); color: var(--suave); min-height: 36px; padding: 6px 16px; font-size: .85rem; }
+.aviso-t.sin-ver { border-width: 2px; }
+.vistos { margin-top: 8px; display: grid; gap: 4px; font-size: .85rem; color: var(--texto); font-weight: 400; }
+.vistos .barra-prog { width: 100%; }
+.vistos small { color: var(--suave) !important; font-weight: 400 !important; }
+dialog.antes h2 { font-size: 1.25rem; }
+
+/* Novedad por dentro: el seguimiento como conversación */
+.chip.seguir { border: 1px solid var(--borde); background: var(--superficie); color: var(--suave); cursor: pointer; padding: 6px 12px; font-size: .85rem; min-height: 36px; }
+.chip.seguir.on { background: var(--marca-claro); color: var(--marca); border-color: transparent; }
+.conversa { display: grid; gap: 8px; margin: 4px 0 12px; }
+.burbuja { justify-self: start; max-width: 88%; background: var(--superficie); border: 1px solid var(--borde); border-radius: 16px 16px 16px 4px; padding: 8px 12px; box-shadow: var(--sombra); }
+.burbuja.yo { justify-self: end; background: var(--marca-claro); border-color: transparent; border-radius: 16px 16px 4px 16px; }
+.burbuja small { display: block; color: var(--suave); font-weight: 600; font-size: .8rem; }
+.burbuja .desc { margin: 2px 0 0; }
+.burbuja .fotos { margin: 6px 0 0; }
+.raya { justify-self: center; text-align: center; max-width: 92%; font-size: .8rem; color: var(--suave); background: #eceae4; border-radius: 999px; padding: 3px 12px; }
+.raya.ok { background: #e3f4ea; color: var(--ok); }
+.raya.nuevo { background: #fdf1dc; color: #a35a04; font-weight: 700; }
+.leida-por summary { cursor: pointer; color: var(--suave); font-weight: 600; font-size: .9rem; padding: 6px 0; }
+.escribir-caja { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 8; margin: 8px -16px -96px; padding: 8px 16px 12px;
+  background: var(--fondo); border-top: 1px solid var(--borde); }
+main:has(.escribir-caja) { padding-bottom: 104px; }
+.rapidos { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
+.rapido { flex: none; border: 1.5px solid var(--marca); color: var(--marca); background: var(--superficie); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; min-height: 36px; }
+.escribir { display: flex; gap: 8px; align-items: flex-end; }
+.escribir textarea { flex: 1; min-height: 44px; max-height: 160px; resize: none; border-radius: 22px; padding: 10px 14px; }
+.escribir #fotos-com { flex: none; }
+.escribir #fotos-com .fotos { margin: 0; }
+.escribir .btn { flex: none; border-radius: 22px; min-height: 44px; }
+.oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+.escribir .agregar-foto { font-size: 0; gap: 0; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 50%; margin: 0; }
+.escribir .agregar-foto svg { width: 22px; height: 22px; }
