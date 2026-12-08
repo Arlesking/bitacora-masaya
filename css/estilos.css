@@ -387,3 +387,64 @@ main:has(.escribir-caja) { padding-bottom: 104px; }
 .sigo-fila .tarjeta { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .dejar { display: block; width: 100%; border: 1px solid var(--borde); border-top: 0; border-radius: 0 0 var(--radio) var(--radio);
   background: var(--superficie); color: var(--suave); font: inherit; font-size: .88rem; font-weight: 600; padding: 8px; min-height: 40px; cursor: pointer; }
+
+/* ===== Equipos (QR) ===== */
+.barra[hidden], .menu[hidden] { display: none; }
+.eq-pub { max-width: 520px; margin: 0 auto; }
+.pub-cab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 16px; color: var(--marca); }
+.pub-cab small { color: var(--suave); }
+.eq-cab { margin-bottom: 12px; }
+.eq-cab h1 { margin: 2px 0; }
+.eq-lugar { font-size: 1.1rem; font-weight: 600; }
+.estado-eq { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--radio); border: 1px solid var(--borde);
+  background: var(--superficie); font-size: 1.15rem; font-weight: 700; margin-bottom: 12px; }
+.estado-eq small { display: block; font-size: .85rem; font-weight: 400; color: var(--suave); margin-top: 2px; }
+.estado-eq .bola { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--baja); }
+.estado-eq.ok { background: #e7f4ec; border-color: #b9dcc6; color: var(--ok); }
+.estado-eq.ok .bola { background: var(--ok); }
+.estado-eq.falla { background: #fdf1e1; border-color: #f3c98b; color: #a35a04; }
+.estado-eq.falla .bola { background: var(--alta); }
+.estado-eq.fuera { background: #fde8e6; border-color: #f5c2bd; color: var(--critica); }
+.estado-eq.fuera .bola { background: var(--critica); }
+.estado-eq.sin { color: var(--suave); }
+.datos-eq { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); padding: 4px 14px; margin-bottom: 12px; }
+.datos-eq > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--borde); }
+.datos-eq > div:last-child { border-bottom: 0; }
+.datos-eq span { color: var(--suave); }
+.datos-eq b { text-align: right; overflow-wrap: anywhere; }
+.datos-eq b.rojo { color: var(--critica); }
+.datos-eq b.ambar { color: #a35a04; }
+.baja-eq { background: #eef0f3; }
+.btn.rojo { background: var(--critica); border-color: var(--critica); color: #fff; }
+.acciones.col { flex-direction: column; }
+.ayuda.centro { display: block; text-align: center; margin-top: 16px; }
+.chip.est-ok { background: #e7f4ec; color: var(--ok); }
+.chip.est-falla { background: #fdf1e1; color: #a35a04; }
+.chip.est-fuera { background: #fde8e6; color: var(--critica); }
+.chip.est-sin { background: #eef0f3; color: var(--suave); }
+.tarjeta.eq { border-left: 5px solid var(--borde); }
+.tarjeta.eq.est-borde-ok { border-left-color: var(--ok); }
+.tarjeta.eq.est-borde-falla { border-left-color: var(--alta); }
+.tarjeta.eq.est-borde-fuera { border-left-color: var(--critica); }
+.tarjeta.eq .fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.contador.elegido { outline: 2px solid var(--marca); outline-offset: 1px; }
+.franja-eq { display: flex; align-items: center; gap: 10px; font-weight: 600; background: #fdf1e1; border-color: #f3c98b; color: #7a4504; }
+.franja-eq svg { width: 22px; height: 22px; flex: none; }
+.franja-eq.rojo { background: #fde8e6; border-color: #f5c2bd; color: var(--critica); }
+.elegir-etq { columns: 2; margin: 12px 0; }
+.elegir-etq .check { margin: 6px 0; break-inside: avoid; }
+.hoja-etiquetas { display: grid; grid-template-columns: repeat(auto-fill, 6cm); gap: 4mm; justify-content: center; margin-top: 12px; }
+.etq { width: 6cm; height: 6cm; box-sizing: border-box; border: 1px dashed #999; border-radius: 6px; padding: 3mm; background: #fff; color: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; break-inside: avoid; }
+.etq[hidden] { display: none; }
+.etq svg { width: 3.8cm; height: 3.8cm; fill: #000; stroke: none; }
+.etq svg * { stroke: none; }
+.etq b { font-size: 13pt; line-height: 1.1; margin-top: 1mm; }
+.etq small { font-size: 7pt; line-height: 1.2; color: #333; }
+@media print {
+  @page { size: letter; margin: 1cm; }
+  body { background: #fff; padding: 0 !important; }
+  .barra, .menu, #app > *:not(.hoja-etiquetas) { display: none !important; }
+  #app { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .hoja-etiquetas { grid-template-columns: repeat(3, 6cm); gap: 3mm; margin: 0; }
+}
