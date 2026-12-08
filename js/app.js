@@ -9,9 +9,13 @@ const URG = { baja: "Baja", media: "Media", alta: "Alta", critica: "Crítica" };
 const EST_N = { abierta: "Abierta", seguimiento: "En seguimiento", cerrada: "Cerrada", anulada: "Anulada" };
 const EST_T = { pendiente: "Pendiente", en_curso: "En curso", hecha: "Hecha", cancelada: "Cancelada" };
 const TABLA = { perfiles: "persona", novedades: "novedad", tareas: "tarea", comentarios: "comentario", membresias: "acceso", areas: "área", turnos: "turno", tipos_novedad: "tipo de novedad", hoteles: "hotel",
-  avisos: "aviso", modulos_hotel: "módulo", checklist_plantillas: "lista de checklist", checklist_items: "punto de checklist", checklist_registros: "checklist del turno", checklist_marcas: "marca de checklist" };
+  avisos: "aviso", modulos_hotel: "módulo", checklist_plantillas: "lista de checklist", checklist_items: "punto de checklist", checklist_registros: "checklist del turno", checklist_marcas: "marca de checklist",
+  equipos: "equipo", equipo_registros: "registro de equipo", fotos: "foto" };
 // Módulos que el administrador enciende por hotel y para ciertas áreas
-const MODULOS = { checklist: { nombre: "Checklist", desc: "Listas de puntos por área y turno que el personal marca en su turno." } };
+const MODULOS = {
+  checklist: { nombre: "Checklist", desc: "Listas de puntos por área y turno que el personal marca en su turno.", areas: "Áreas que lo usan" },
+  equipos: { nombre: "Equipos (QR)", desc: "Ficha de cada aparato con código QR, daños, mantenimientos y avisos de preventivo.", areas: "Área que arregla (Mantenimiento)" },
+};
 const ACCION = { INSERT: "creó", UPDATE: "cambió", DELETE: "eliminó" };
 
 const app = document.getElementById("app");
@@ -414,6 +418,7 @@ async function subirFoto(d, hora, paso) {
     throw Object.assign(new Error(error.message), { reintentar: esDeRed(error, status) });
   }
   await paso(sb.from("fotos").insert({ id: d.id, novedad_id: d.novedad_id ?? null, tarea_id: d.tarea_id ?? null,
+    ...(d.equipo_id ? { equipo_id: d.equipo_id } : {}), ...(d.equipo_registro_id ? { equipo_registro_id: d.equipo_registro_id } : {}),
     comentario_id: d.comentario_id ?? null, de_cierre: !!d.de_cierre, ruta: d.ruta, bytes: d.bytes, creado_en: hora }), true);
   fotoLocal("borrar", d.id);
 }
@@ -544,6 +549,8 @@ const RUTAS = {
   entrar: vEntrar, hotel: vElegirHotel, inicio: vInicio, novedades: vNovedades, novedad: vNovedad,
   "nueva-novedad": vNuevaNovedad, tareas: vTareas, tarea: vTarea, "nueva-tarea": vNuevaTarea,
   admin: vAdmin, log: vLog, checklist: vChecklist,
+  e: vEquipo, equipo: vEquipo, reportar: vReportar, mantenimiento: vMantenimiento, equipos: vEquipos,
+  "equipo-nuevo": vEquipoForm, "equipo-editar": vEquipoForm, etiquetas: vEtiquetas,
 };
 
 function ir(ruta) { location.hash = "#/" + ruta; }
@@ -554,15 +561,20 @@ async function enrutar() {
   const params = new URLSearchParams(consulta ?? "");
   const vista = RUTAS[nombre];
 
-  if (!S.user && nombre !== "entrar") return ir("entrar");
-  if (S.user && !S.hotel && !["entrar", "hotel"].includes(nombre)) return ir("hotel");
+  // La página del QR (#/e/...) se ve sin entrar. Si se pide reportar o registrar sin sesión,
+  // se vuelve a ese aparato después de entrar.
+  if (!S.user && nombre !== "entrar" && nombre !== "e") {
+    if (RUTAS_EQUIPO.includes(nombre)) { try { sessionStorage.setItem("volver", location.hash); } catch { /* sin almacenamiento */ } }
+    return ir("entrar");
+  }
+  if (S.user && !S.hotel && !["entrar", "hotel", ...RUTAS_EQUIPO].includes(nombre)) return ir("hotel");
   if (!vista) return ir(S.user ? "inicio" : "entrar");
 
   document.querySelectorAll("#menu [data-ruta]").forEach((a) => a.classList.toggle("activo",
     a.dataset.ruta === nombre || (a.dataset.ruta === "novedades" && nombre === "novedad")
     || (a.dataset.ruta === "tareas" && nombre === "tarea")
     || (a.dataset.ruta === "nueva-novedad" && nombre === "nueva-tarea")
-    || (a.dataset.ruta === "mas" && ["checklist", "admin", "log"].includes(nombre))));
+    || (a.dataset.ruta === "mas" && ["checklist", "admin", "log", "equipos", "equipo", "equipo-nuevo", "equipo-editar", "etiquetas", "mantenimiento", "reportar"].includes(nombre))));
   medirPantalla(nombre);
   if (S.hotel && nombre !== "inicio") refrescarInsignias();
   app.innerHTML = `<p class="cargando">Cargando…</p>`;
@@ -885,6 +897,7 @@ function abrirMas() {
   const it = (ruta, icono, texto) => `<a class="hoja-it" href="#/${ruta}" data-cerrar><svg viewBox="0 0 24 24" aria-hidden="true">${icono}</svg>${texto}</a>`;
   const d = dialogo(`<div class="hoja-asa" data-cerrar></div><nav aria-label="Más opciones">
     ${usaModulo("checklist") ? it("checklist", `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h3M14 14.5h3"/>`, "Checklist") : ""}
+    ${S.modulos.length && veoEquipos() ? it("equipos", `<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1z"/>`, "Equipos") : ""}
     ${alMenos("lider") ? it("log", `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`, "Registro de actividad") : ""}
     ${pestanasAjustes().length ? it("admin", `<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>`, "Ajustes") : ""}
     <button class="hoja-it" type="button" id="mas-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Mi cuenta y PIN</button>
@@ -1175,8 +1188,10 @@ async function vInicio() {
   const pendientes = novedadesPendientes();
   if (S.perfil.es_admin_global && !S.espacioFotos) S.espacioFotos = await q(sb.rpc("espacio_fotos")).catch(() => null);
   const pctFotos = S.espacioFotos ? Math.round(S.espacioFotos.bytes / LIMITE_FOTOS * 100) : 0;
+  const equiposHtml = await lineaEquipos().catch(() => "");
   app.innerHTML = `<h1>Hola, ${esc(S.perfil.nombre.split(" ")[0])}</h1>
     ${S.perfil.es_admin_global && pctFotos >= 80 ? `<a class="tarjeta franja-fotos" href="#/admin?ver=fotos">El espacio para fotos va en ${pctFotos} %. Toca para revisarlo.</a>` : ""}
+    ${equiposHtml}
     ${pendientes.length ? `<h2>Por enviar (${pendientes.length})</h2>${pendientes.map((n) => tarjetaNovedad(n)).join("")}` : ""}
     ${turno || total ? `<div class="turno-banda">
       <span>${turno ? `Turno <strong>${esc(turno.nombre)}</strong> · ${hora(turno.hora_inicio)} a ${hora(turno.hora_fin)}` : "Checklist del turno"}</span>
@@ -1747,6 +1762,7 @@ async function vTarea([id]) {
       <div class="meta">Creada por ${esc(t.creador?.nombre ?? "")} · ${fecha(t.creado_en)}${t.fecha_limite ? " · vence " + fmtFecha.format(new Date(t.fecha_limite)) : ""}</div>
       ${t.novedad ? `<div class="meta">Origen: <a href="#/novedad/${t.novedad.id}">${esc(t.novedad.descripcion.slice(0, 80))}</a></div>
         ${abierta ? `<div class="ayuda">Cuando se terminen todas las tareas de esa novedad, la novedad se cierra sola.</div>` : ""}` : ""}
+      ${t.equipo_id ? `<div class="meta">Aparato: <a href="#/equipo/${t.equipo_id}">ver la ficha</a>${abierta && soyMant() ? " · al registrar el mantenimiento en la ficha, esta tarea se cierra sola" : ""}</div>` : ""}
       ${t.estado === "hecha" ? `<p class="meta">Hecha ${fecha(t.completada_en)}${t.nota_cierre ? ": " + esc(t.nota_cierre) : ""}</p>` : ""}
       ${fotosCierre.length ? `<div class="meta">Cómo quedó:</div>${fotosHtml(fotosCierre, true)}` : ""}
     </div>
@@ -1968,6 +1984,473 @@ async function clRegistro(cl, id, enlace) {
       ${sueltas.map((m) => fila(m.texto ?? "Punto eliminado", m)).join("")}
     </div>
     <p class="ayuda">Los checklists de días anteriores quedan como historial y ya no se pueden cambiar.</p>`;
+}
+
+// ===== Equipos (mantenimiento con QR, migración 024) =====
+// Cada aparato tiene su ficha. El QR abre "#/e/<id>": una página pública con lo básico (sin entrar).
+// Reportar daño: cualquiera con usuario. Registrar mantenimiento: solo Mantenimiento (las áreas del módulo).
+// Ven las fichas Mantenimiento, los líderes de las áreas responsables y el gerente; editan el líder de
+// Mantenimiento y el gerente. La base de datos aplica las mismas reglas: aquí solo se ocultan botones.
+const EST_EQ = { funciona: "Funciona", falla: "Con falla", fuera: "Fuera de servicio" };
+const CLASE_EQ = { funciona: "ok", falla: "falla", fuera: "fuera" };
+const REG_EQ = { dano: "Daño reportado", preventivo: "Mantenimiento preventivo", correctivo: "Mantenimiento correctivo", baja: "Dado de baja" };
+const RUTAS_EQUIPO = ["e", "equipo", "reportar", "mantenimiento"];
+const modEquipos = () => S.modulos.find((m) => m.modulo === "equipos");
+const equiposActivo = () => !!modEquipos()?.activo;
+const soyMant = () => esAdmin() || (equiposActivo() && (modEquipos().areas ?? []).some((a) => S.misAreas.includes(a)));
+const veoEquipos = () => esAdmin() || (equiposActivo() && (todoElHotel() || soyMant() || alMenos("lider")));
+const editoEquipos = () => esAdmin() || (equiposActivo() && (todoElHotel() || (alMenos("lider") && soyMant())));
+const enlaceQR = (id) => location.origin + location.pathname + "#/e/" + id;
+const fmtDiaEq = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric" });
+const diaTxt = (f) => (f ? fmtDiaEq.format(new Date(f + "T12:00")).replace(/\./g, "") : "—");
+const diasHasta = (f) => Math.round((new Date(f + "T12:00") - new Date(diaLocal() + "T12:00")) / 864e5);
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+function proximoTexto(f) {
+  if (!f) return "Sin definir";
+  const d = diasHasta(f);
+  if (d < 0) return "Vencido hace " + plural(-d, "día", "días");
+  if (d === 0) return "Hoy";
+  if (d <= 7) return "En " + plural(d, "día", "días");
+  return diaTxt(f);
+}
+const proximoClase = (f) => (!f ? "" : diasHasta(f) < 0 ? "rojo" : diasHasta(f) <= 7 ? "ambar" : "");
+const estadoClase = (e) => CLASE_EQ[e.estado] ?? "sin";
+const estadoTexto = (e) => EST_EQ[e.estado] ?? "Sin confirmar";
+function instaladoTexto(e) {
+  if (!e.instalado) return "No se sabe";
+  const anios = Math.floor((Date.now() - new Date(e.instalado + "T12:00")) / (365.25 * 864e5));
+  const desde = e.instalado_aprox ? e.instalado.slice(0, 4) + " (aprox.)" : diaTxt(e.instalado);
+  return `${desde} · ${anios < 1 ? "menos de 1 año" : "lleva " + plural(anios, "año", "años")}`;
+}
+
+// Si el aparato es de otro hotel al que la persona tiene acceso, se cambia a ese hotel
+async function asegurarHotel(hotelId) {
+  if (S.hotel?.id === hotelId) return true;
+  if (!S.membresias.some((m) => m.hotel_id === hotelId)) return false;
+  await entrarAlHotel(hotelId);
+  return true;
+}
+async function equipoPublico(id) {
+  const pub = await q(sb.rpc("equipo_publico", { p_id: id }));
+  if (!pub) throw new Error("Este código no corresponde a ningún aparato activo. Si ves una falla, avísanos en recepción.");
+  return pub;
+}
+
+function cajaEstado(e, pub) {
+  const falla = e.estado && e.estado !== "funciona" && e.falla_desde;
+  const quien = pub?.tomada ? "ya la está revisando Mantenimiento" : "Mantenimiento ya tiene el aviso";
+  return `<div class="estado-eq ${estadoClase(e)}"><span class="bola" aria-hidden="true"></span><div>${estadoTexto(e)}
+    ${falla ? `<small>Reportada ${haceTexto(e.falla_desde)} · ${quien}</small>` : !e.estado ? `<small>Mantenimiento todavía no lo ha revisado</small>` : ""}</div></div>`;
+}
+const filaDato = (k, v, clase = "") => (v ? `<div><span>${esc(k)}</span><b class="${clase}">${esc(v)}</b></div>` : "");
+function datosPublicos(e) {
+  return filaDato("Último mantenimiento", e.ultimo_mant ? `${e.ultimo_mant_tipo === "preventivo" ? "Preventivo" : "Correctivo"} · ${diaTxt(e.ultimo_mant)}` : "Sin registro")
+    + filaDato("Próximo preventivo", proximoTexto(e.proximo_preventivo), proximoClase(e.proximo_preventivo));
+}
+
+// Página del QR. Sin sesión (o sin permiso para ver la ficha) muestra solo lo público.
+async function vEquipo([id]) {
+  const pub = await equipoPublico(id);
+  if (S.user) await asegurarHotel(pub.hotel_id);
+  const conSesion = !!S.user && S.hotel?.id === pub.hotel_id;
+  const e = conSesion ? await q(sb.from("equipos").select("*").eq("id", id).maybeSingle()) : null;
+  if (!S.user) ocultarBarra();
+  if (!e) return pintarEquipoPublico(pub, conSesion);
+
+  const [regs, fotosAparato, tareas] = await Promise.all([
+    q(sb.from("equipo_registros").select("*, autor:perfiles(nombre)").eq("equipo_id", id).order("fecha", { ascending: false }).order("creado_en", { ascending: false })),
+    q(sb.from("fotos").select("id, ruta, equipo_id, borrada_en").eq("equipo_id", id).order("creado_en")),
+    q(sb.from("tareas").select(SEL_TAR).eq("equipo_id", id).in("estado", ["pendiente", "en_curso"]).order("creado_en")),
+  ]);
+  const fotosRegs = regs.length ? await q(sb.from("fotos").select("id, ruta, equipo_registro_id, borrada_en").in("equipo_registro_id", regs.map((r) => r.id)).order("creado_en")) : [];
+  const fotosEq = [...fotosAparato, ...fotosPendientes("equipo_id", id)];
+  const fotosDe = (rid) => [...fotosRegs.filter((f) => f.equipo_registro_id === rid), ...fotosPendientes("equipo_registro_id", rid)];
+  const tareaDano = (r) => r.tarea_id ? ` · <a href="#/tarea/${r.tarea_id}">ver tarea</a>` : "";
+  const quienReg = (r) => {
+    if (r.tipo === "dano") return `Reportó: ${esc(r.autor?.nombre ?? "—")}${r.afecta_huesped ? " · <strong>afectaba a un huésped</strong>" : ""}`;
+    if (!r.autor_id) return "Cargado de la hoja de vida en papel";
+    const reg = esc(r.autor?.nombre ?? "—");
+    return r.externo_nombre ? `Hizo: <strong>${esc(r.externo_nombre)}</strong>${r.externo_empresa ? " (" + esc(r.externo_empresa) + ")" : ""}${r.externo_tel ? " · " + esc(r.externo_tel) : ""} · Registró: ${reg}` : `Hizo y registró: ${reg}`;
+  };
+  const baja = e.baja_en && e.reemplazado_por ? await q(sb.rpc("equipo_publico", { p_id: e.reemplazado_por })).catch(() => null) : null;
+
+  app.innerHTML = `${veoEquipos() ? `<p><a href="#/equipos">← Equipos</a></p>` : ""}
+    <div class="eq-cab"><div class="meta">${esc(e.codigo)}</div><h1>${esc(e.tipo)}</h1><div class="eq-lugar">${esc(e.lugar)}</div></div>
+    ${e.baja_en ? `<div class="tarjeta baja-eq"><strong>Dado de baja el ${diaTxt(e.baja_en)}</strong>: ${esc(e.baja_motivo ?? "")}
+      ${baja ? `<br>Lo reemplazó <a href="#/equipo/${baja.id}">${esc(baja.codigo)} · ${esc(baja.lugar)}</a>` : ""}</div>` : cajaEstado(e, pub)}
+    <div class="datos-eq">
+      ${datosPublicos(e)}
+      ${filaDato("Preventivo cada", e.frecuencia_dias ? plural(e.frecuencia_dias, "día", "días") : "Aún no se sabe")}
+      ${filaDato("Marca", e.marca)}${filaDato("Modelo", e.modelo)}${filaDato("Capacidad", e.capacidad)}${filaDato("Serie", e.serie)}
+      ${filaDato("Proveedor o técnico", e.proveedor)}
+      ${filaDato("Instalado", instaladoTexto(e))}
+      ${filaDato("En la bitácora desde", diaTxt(e.creado_en.slice(0, 10)))}
+      ${filaDato("Áreas responsables", areasTexto(e.areas) || "Ninguna")}
+    </div>
+    ${e.notas ? `<p class="desc">${esc(e.notas)}</p>` : ""}
+    ${fotosHtml(fotosEq)}
+    ${e.baja_en ? "" : `<div class="acciones">
+      <a class="btn rojo" href="#/reportar/${e.id}">Reportar daño</a>
+      ${soyMant() ? `<a class="btn" href="#/mantenimiento/${e.id}">Registrar mantenimiento</a>` : ""}
+    </div>`}
+    ${editoEquipos() ? `<div class="acciones">
+      <a class="btn sec chico" href="#/equipo-editar/${e.id}">Editar ficha</a>
+      <a class="btn sec chico" href="#/etiquetas?ids=${e.id}">Imprimir etiqueta</a>
+      ${e.baja_en ? "" : `<button class="btn peligro chico" id="baja">Dar de baja</button>`}
+    </div>` : ""}
+    ${tareas.length ? `<h2>Tareas abiertas</h2>${tareas.map(tarjetaTarea).join("")}` : ""}
+    <h2>Hoja de vida</h2>
+    ${regs.length ? `<div class="linea">${regs.map((r) => `<div class="ev ${r.tipo === "dano" ? "" : r.tipo === "baja" ? "est" : "ok"}">
+        <div class="q">${REG_EQ[r.tipo]} · ${diaTxt(r.fecha)}${r.queda && r.tipo !== "dano" ? ` · <span class="chip est-${CLASE_EQ[r.queda]}">Queda: ${EST_EQ[r.queda]}</span>` : ""}</div>
+        <div class="meta">${quienReg(r)}${tareaDano(r)}</div>
+        ${r.texto ? `<p class="desc">${esc(r.texto)}</p>` : ""}${fotosHtml(fotosDe(r.id), true)}</div>`).join("")}</div>`
+      : `<p class="vacio chico">Todavía no hay daños ni mantenimientos registrados.</p>`}`;
+  cargarFotos();
+  alClic("#baja", () => darDeBaja(e));
+}
+
+function pintarEquipoPublico(pub, conSesion) {
+  const mant = !S.user || soyMant();
+  app.innerHTML = `<div class="eq-pub">
+    ${S.user ? "" : `<div class="pub-cab"><b>${esc(pub.hotel)}</b><small>Bitácora · Equipos</small></div>`}
+    <div class="eq-cab"><div class="meta">${esc(pub.codigo)}</div><h1>${esc(pub.tipo)}</h1><div class="eq-lugar">${esc(pub.lugar)}</div></div>
+    ${pub.baja_en ? `<div class="tarjeta baja-eq"><strong>Dado de baja</strong> el ${diaTxt(pub.baja_en)}.
+        ${pub.reemplazo ? `<br>Lo reemplazó <a href="#/e/${pub.reemplazo.id}">${esc(pub.reemplazo.codigo)} · ${esc(pub.reemplazo.lugar)}</a>` : ""}</div>`
+      : `${cajaEstado(pub, pub)}
+    <div class="datos-eq">${datosPublicos(pub)}</div>
+    <div class="acciones col">
+      <a class="btn rojo ancho" href="#/reportar/${pub.id}">Reportar daño</a>
+      ${mant ? `<a class="btn sec ancho" href="#/mantenimiento/${pub.id}">Registrar mantenimiento</a>` : ""}
+    </div>`}
+    ${S.user ? (conSesion ? "" : `<p class="ayuda">Este aparato es de ${esc(pub.hotel)}.</p>`)
+      : `<p class="ayuda centro">Para reportar o registrar debes entrar con tu correo y PIN.<br>¿Eres huésped? Avísanos en recepción.</p>`}
+  </div>`;
+}
+
+async function vReportar([id]) {
+  const pub = await equipoPublico(id);
+  if (!(await asegurarHotel(pub.hotel_id))) throw new Error("Este aparato es de un hotel al que no tienes acceso.");
+  if (pub.baja_en) return ir("e/" + id);
+  const yaReportado = pub.estado && pub.estado !== "funciona" && pub.falla_desde;
+  app.innerHTML = `<p><a href="#/e/${id}">← ${esc(pub.codigo)}</a></p>
+    <div class="meta">${esc(pub.codigo)} · ${esc(pub.lugar)}</div><h1>Reportar daño</h1>
+    ${yaReportado ? `<div class="aviso-t"><span>Ya se reportó una falla ${haceTexto(pub.falla_desde)}. Si es lo mismo, no hace falta reportarlo otra vez.</span></div>` : ""}
+    <form id="f-dano">
+      <label for="texto">¿Qué le pasa?</label>
+      <textarea id="texto" name="texto" required maxlength="2000" placeholder="Qué le pasa, desde cuándo y si ya probaste algo (por ejemplo, el control)"></textarea>
+      <label>¿Se puede usar?</label>
+      <div class="opciones"><label><input type="radio" name="usable" value="si" checked><span>Sí, con falla</span></label>
+        <label><input type="radio" name="usable" value="no"><span>No, fuera de servicio</span></label></div>
+      <label>¿Afecta a un huésped ahora mismo?</label>
+      <div class="opciones"><label><input type="radio" name="huesped" value="si"><span>Sí</span></label>
+        <label><input type="radio" name="huesped" value="no" checked><span>No</span></label></div>
+      <p class="ayuda">Si afecta a un huésped, le llega a Mantenimiento como urgente.</p>
+      <label>Fotos <span class="ayuda">(opcional, hasta ${MAX_FOTOS})</span></label>
+      <div id="fotos-dano"></div>
+      <div class="acciones"><button class="btn rojo" type="submit">Enviar a Mantenimiento</button><a class="btn sec" href="#/e/${id}">Cancelar</a></div>
+    </form>`;
+  const f = document.getElementById("f-dano");
+  const sel = selectorFotos(document.getElementById("fotos-dano"));
+  f.texto.focus();
+  alEnviar(f, async (d) => {
+    const texto = String(d.get("texto")).trim();
+    if (!texto) { f.texto.focus(); throw new Error("Cuenta qué le pasa al aparato."); }
+    const tarea = await q(sb.rpc("reportar_dano", { p_equipo: id, p_texto: texto, p_se_puede_usar: d.get("usable") === "si", p_afecta_huesped: d.get("huesped") === "si" }));
+    const pend = await guardarFotos(sel, { hotel_id: pub.hotel_id, tarea_id: tarea }).catch((err) => { aviso(err.message, true); return false; });
+    aviso("Listo, Mantenimiento ya lo tiene en su bandeja." + (pend ? " Las fotos se enviarán solas cuando haya señal." : ""));
+    ir("e/" + id);
+  });
+}
+
+async function vMantenimiento([id]) {
+  const pub = await equipoPublico(id);
+  if (!(await asegurarHotel(pub.hotel_id))) throw new Error("Este aparato es de un hotel al que no tienes acceso.");
+  if (!soyMant()) {
+    app.innerHTML = `<p><a href="#/e/${id}">← ${esc(pub.codigo)}</a></p><h1>Registrar mantenimiento</h1>
+      <p class="vacio">Solo el área de Mantenimiento registra mantenimientos. Si ves un problema, usa "Reportar daño".</p>
+      <div class="acciones"><a class="btn rojo" href="#/reportar/${id}">Reportar daño</a></div>`;
+    return;
+  }
+  if (pub.baja_en) return ir("e/" + id);
+  app.innerHTML = `<p><a href="#/e/${id}">← ${esc(pub.codigo)}</a></p>
+    <div class="meta">${esc(pub.codigo)} · ${esc(pub.lugar)}</div><h1>Registrar mantenimiento</h1>
+    <form id="f-mant">
+      <label>Tipo</label>
+      <div class="opciones"><label><input type="radio" name="tipo" value="preventivo" ${pub.estado === "funciona" ? "checked" : ""}><span>Preventivo</span></label>
+        <label><input type="radio" name="tipo" value="correctivo" ${pub.estado === "funciona" ? "" : "checked"}><span>Correctivo</span></label></div>
+      <label for="fecha">¿Cuándo se hizo?</label>
+      <input id="fecha" name="fecha" type="date" required value="${diaLocal()}" max="${diaLocal()}">
+      <label for="texto">¿Qué se hizo?</label>
+      <textarea id="texto" name="texto" required maxlength="2000" placeholder="Ej: limpieza de filtros y drenaje, recarga de gas"></textarea>
+      <label>¿Quién lo hizo?</label>
+      <div class="opciones"><label><input type="radio" name="quien" value="yo" checked><span>Lo hice yo</span></label>
+        <label><input type="radio" name="quien" value="externo"><span>Técnico externo</span></label></div>
+      <div id="externo" hidden>
+        <label for="ext-nombre">Nombre del técnico</label><input id="ext-nombre" name="ext_nombre" type="text" maxlength="80">
+        <label for="ext-empresa">Empresa <span class="ayuda">(opcional)</span></label><input id="ext-empresa" name="ext_empresa" type="text" maxlength="80">
+        <label for="ext-tel">Teléfono <span class="ayuda">(opcional)</span></label><input id="ext-tel" name="ext_tel" type="text" inputmode="tel" maxlength="30">
+      </div>
+      <p class="ayuda">Queda registrado a tu nombre: <strong>${esc(S.perfil.nombre)}</strong>.</p>
+      <label>¿Cómo queda?</label>
+      <div class="opciones"><label><input type="radio" name="queda" value="funciona" checked><span>Funciona</span></label>
+        <label><input type="radio" name="queda" value="falla"><span>Sigue con falla</span></label>
+        <label><input type="radio" name="queda" value="fuera"><span>Fuera de servicio</span></label></div>
+      <label>Fotos <span class="ayuda">(opcional, hasta ${MAX_FOTOS})</span></label>
+      <div id="fotos-mant"></div>
+      <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="#/e/${id}">Cancelar</a></div>
+      <p class="ayuda">Si queda funcionando, las tareas abiertas de este aparato se cierran solas.</p>
+    </form>`;
+  const f = document.getElementById("f-mant");
+  const sel = selectorFotos(document.getElementById("fotos-mant"));
+  f.querySelectorAll("input[name=quien]").forEach((r) => r.addEventListener("change", () => {
+    const ext = f.quien.value === "externo";
+    document.getElementById("externo").hidden = !ext;
+    f.ext_nombre.required = ext;
+  }));
+  alEnviar(f, async (d) => {
+    const texto = String(d.get("texto")).trim();
+    if (!texto) { f.texto.focus(); throw new Error("Cuenta qué se hizo."); }
+    const externo = d.get("quien") === "externo";
+    if (externo && !String(d.get("ext_nombre")).trim()) throw new Error("Escribe el nombre del técnico.");
+    const regId = uuid();
+    await q(sb.rpc("registrar_mantenimiento", { p_id: regId, p_equipo: id, p_tipo: d.get("tipo"), p_fecha: d.get("fecha"), p_texto: texto, p_queda: d.get("queda"),
+      p_externo_nombre: externo ? d.get("ext_nombre") : null, p_externo_empresa: externo ? d.get("ext_empresa") : null, p_externo_tel: externo ? d.get("ext_tel") : null }));
+    const pend = await guardarFotos(sel, { hotel_id: pub.hotel_id, equipo_registro_id: regId }).catch((err) => { aviso(err.message, true); return false; });
+    aviso("Mantenimiento registrado." + (pend ? " Las fotos se enviarán solas cuando haya señal." : ""));
+    ir("equipo/" + id);
+  });
+}
+
+async function darDeBaja(e) {
+  const otros = await q(sb.from("equipos").select("id, codigo, lugar").eq("hotel_id", e.hotel_id).is("baja_en", null).neq("id", e.id).order("codigo"));
+  const r = await new Promise((res) => {
+    const d = dialogo(`<form method="dialog"><h2 style="margin-top:0">Dar de baja ${esc(e.codigo)}</h2>
+      <p class="meta">Sale de las listas y de los avisos. Su hoja de vida queda guardada.</p>
+      <label>Motivo</label>
+      <div class="opciones">${["Sin arreglo", "Reemplazado", "Trasladado", "Otro"].map((m, i) => `<label><input type="radio" name="m" value="${m}" ${i ? "" : "checked"}><span>${m}</span></label>`).join("")}</div>
+      <label for="b-det">Detalle <span class="ayuda">(opcional)</span></label><input id="b-det" type="text" maxlength="200">
+      <label for="b-fecha">Fecha</label><input id="b-fecha" type="date" value="${diaLocal()}" max="${diaLocal()}">
+      <label for="b-reemp">Lo reemplaza <span class="ayuda">(opcional)</span></label>
+      <select id="b-reemp"><option value="">Ninguno</option>${otros.map((o) => `<option value="${o.id}">${esc(o.codigo)} · ${esc(o.lugar)}</option>`).join("")}</select>
+      <div class="acciones"><button class="btn peligro" value="si">Dar de baja</button><button class="btn sec" type="button" data-cerrar>Volver</button></div></form>`);
+    d.querySelector("form").addEventListener("submit", () => {
+      const m = d.querySelector("input[name=m]:checked").value, det = d.querySelector("#b-det").value.trim();
+      res({ motivo: det ? `${m}: ${det}` : m, fecha: d.querySelector("#b-fecha").value, reemplazo: d.querySelector("#b-reemp").value || null });
+    });
+    d.addEventListener("close", () => res(null));
+  });
+  if (!r) return;
+  await q(sb.rpc("dar_de_baja_equipo", { p_equipo: e.id, p_fecha: r.fecha, p_motivo: r.motivo, p_reemplazo: r.reemplazo }));
+  aviso(e.codigo + " quedó dado de baja.");
+  vEquipo([e.id]);
+}
+
+// Resumen: contadores que filtran, lo que tiene falla, los próximos preventivos y el resto
+function tarjetaEquipo(e) {
+  const prox = e.proximo_preventivo && !e.baja_en ? `<span class="chip ${proximoClase(e.proximo_preventivo) === "rojo" ? "vencida" : proximoClase(e.proximo_preventivo) === "ambar" ? "est-falla" : ""}">Preventivo: ${proximoTexto(e.proximo_preventivo)}</span>` : "";
+  return `<a class="tarjeta eq est-borde-${e.baja_en ? "sin" : estadoClase(e)}" href="#/equipo/${e.id}">
+    <div class="fila entre"><span class="titulo">${esc(e.codigo)} · ${esc(e.lugar)}</span>
+      ${e.baja_en ? `<span class="chip estado">Dado de baja</span>` : `<span class="chip est-${estadoClase(e)}">${estadoTexto(e)}</span>`}</div>
+    <div class="fila" style="margin-top:4px"><span class="meta">${esc(e.tipo)}${e.falla_desde && e.estado !== "funciona" ? " · falla " + haceTexto(e.falla_desde) : ""}</span>${prox}</div></a>`;
+}
+
+async function vEquipos(_, params) {
+  if (!veoEquipos()) throw new Error("Esta sección es para Mantenimiento, los líderes y el gerente.");
+  const todos = await q(sb.from("equipos").select("*").eq("hotel_id", S.hotel.id).order("codigo"));
+  const ver = params.get("ver") ?? "", tipo = params.get("tipo") ?? "", area = params.get("area") ?? "", buscar = sinTildes(params.get("q") ?? "");
+  const activos = todos.filter((e) => !e.baja_en);
+  const semana = (e) => e.proximo_preventivo && diasHasta(e.proximo_preventivo) >= 0 && diasHasta(e.proximo_preventivo) <= 7;
+  const vencido = (e) => e.proximo_preventivo && diasHasta(e.proximo_preventivo) < 0;
+  const FILTROS = {
+    funciona: ["Funcionan", (e) => e.estado === "funciona", "verde"], falla: ["Con falla", (e) => e.estado === "falla", "ambar"],
+    fuera: ["Fuera de servicio", (e) => e.estado === "fuera", "rojo"], sin: ["Sin confirmar", (e) => !e.estado, ""],
+    semana: ["Preventivo esta semana", semana, "ambar"], vencido: ["Preventivo vencido", vencido, "rojo"],
+  };
+  const base = (ver === "bajas" ? todos.filter((e) => e.baja_en) : activos)
+    .filter((e) => (!tipo || e.tipo === tipo) && (!area || e.areas.includes(area))
+      && (!buscar || sinTildes(`${e.codigo} ${e.lugar} ${e.tipo} ${e.marca ?? ""}`).includes(buscar)));
+  const lista = FILTROS[ver] ? base.filter(FILTROS[ver][1]) : base;
+  const tipos = [...new Set(todos.map((e) => e.tipo))].sort();
+  const areasUsadas = S.areas.filter((a) => todos.some((e) => e.areas.includes(a.id)));
+  const enlace = (extra) => "#/equipos?" + new URLSearchParams({ ...Object.fromEntries(params), ...extra });
+  const contador = (k) => {
+    const [nombre, fn, color] = FILTROS[k], n = activos.filter(fn).length;
+    if (k === "sin" && !n) return "";
+    return `<a class="contador ${n ? color : ""} ${ver === k ? "elegido" : ""}" href="${enlace({ ver: ver === k ? "" : k })}"><b>${n}</b><span>${nombre}</span></a>`;
+  };
+  const conFalla = lista.filter((e) => e.estado && e.estado !== "funciona").sort((a, b) => (b.estado === "fuera") - (a.estado === "fuera") || (a.falla_desde ?? "").localeCompare(b.falla_desde ?? ""));
+  const proximos = lista.filter((e) => e.proximo_preventivo).sort((a, b) => a.proximo_preventivo.localeCompare(b.proximo_preventivo));
+  const nBajas = todos.length - activos.length;
+
+  app.innerHTML = `<div class="fila entre"><h1>Equipos</h1>${editoEquipos() ? `<a class="btn chico" href="#/equipo-nuevo">+ Equipo</a>` : ""}</div>
+    ${!equiposActivo() ? `<p class="aviso-t">El módulo está apagado en ${esc(S.hotel.nombre)}: solo tú lo ves. Se enciende en Ajustes → Módulos.</p>` : ""}
+    ${ver === "bajas" ? "" : `<div class="contadores">${contador("funciona")}${contador("falla")}${contador("fuera")}</div>
+      <div class="contadores dos">${contador("semana")}${contador("vencido")}${contador("sin")}</div>`}
+    <form class="filtros" id="filtros-eq">
+      <input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Buscar código o lugar" aria-label="Buscar">
+      <select name="tipo" aria-label="Tipo"><option value="">Todos los tipos</option>${tipos.map((t) => `<option ${t === tipo ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      ${areasUsadas.length > 1 ? `<select name="area" aria-label="Área"><option value="">Todas las áreas</option>${areasUsadas.map((a) => `<option value="${a.id}" ${a.id === area ? "selected" : ""}>${esc(a.nombre)}</option>`).join("")}</select>` : ""}
+      <input type="hidden" name="ver" value="${esc(ver)}">
+    </form>
+    ${ver ? `<div class="fila entre"><h2>${ver === "bajas" ? "Dados de baja" : FILTROS[ver]?.[0] ?? ""} (${lista.length})</h2><a href="${enlace({ ver: "" })}">Ver todos</a></div>
+        ${lista.map(tarjetaEquipo).join("") || `<p class="vacio">No hay aparatos aquí.</p>`}`
+      : !todos.length ? `<p class="vacio">${editoEquipos() ? "Todavía no hay aparatos. Agrega el primero con “+ Equipo”." : "No hay aparatos de tus áreas."}</p>`
+      : `${conFalla.length ? `<h2>Con falla o fuera de servicio (${conFalla.length})</h2>${conFalla.map(tarjetaEquipo).join("")}` : ""}
+        ${proximos.length ? `<h2>Próximos preventivos</h2>${proximos.slice(0, 10).map(tarjetaEquipo).join("")}` : ""}
+        <h2>Todos (${lista.length})</h2>${lista.map(tarjetaEquipo).join("") || `<p class="vacio">Nada coincide con el filtro.</p>`}`}
+    <div class="acciones">
+      ${activos.length ? `<a class="btn sec chico" href="#/etiquetas">Imprimir etiquetas QR</a>` : ""}
+      ${nBajas && ver !== "bajas" ? `<a class="btn sec chico" href="${enlace({ ver: "bajas" })}">Dados de baja (${nBajas})</a>` : ""}
+    </div>`;
+  const form = document.getElementById("filtros-eq");
+  form.querySelectorAll("select").forEach((el) => el.addEventListener("change", () => (location.hash = "#/equipos?" + new URLSearchParams(new FormData(form)))));
+  form.q.addEventListener("change", () => (location.hash = "#/equipos?" + new URLSearchParams(new FormData(form))));
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); location.hash = "#/equipos?" + new URLSearchParams(new FormData(form)); });
+}
+
+// Agregar o editar la ficha. Lo dudoso se deja vacío para que lo complete el líder de Mantenimiento.
+async function vEquipoForm([id]) {
+  if (!editoEquipos()) throw new Error("Agregan y editan aparatos el líder de Mantenimiento, el gerente y el administrador.");
+  const e = id ? await q(sb.from("equipos").select("*").eq("id", id).maybeSingle()) : null;
+  if (id && !e) throw new Error("Ese aparato no existe o no tienes acceso.");
+  const [tipos, fotosEq] = await Promise.all([
+    q(sb.from("equipos").select("tipo").eq("hotel_id", S.hotel.id)).then((r) => [...new Set(r.map((x) => x.tipo))]),
+    id ? q(sb.from("fotos").select("id, ruta, borrada_en").eq("equipo_id", id).is("borrada_en", null)) : [],
+  ]);
+  const areas = S.areas.filter((a) => a.activa && !(modEquipos()?.areas ?? []).includes(a.id));
+  const FREC = [30, 60, 90, 180];
+  const frec = e?.frecuencia_dias ?? null, frecOtro = frec && !FREC.includes(frec);
+  const inst = !e?.instalado ? "no" : e.instalado_aprox ? "anio" : "fecha";
+  const campo = (nombre, etiqueta, valor, extra = "") => `<label for="eq-${nombre}">${etiqueta}</label>
+    <input id="eq-${nombre}" name="${nombre}" type="text" maxlength="80" value="${esc(valor ?? "")}" ${extra}>`;
+  const quedan = MAX_FOTOS - fotosEq.length;
+  app.innerHTML = `<p><a href="${e ? "#/equipo/" + e.id : "#/equipos"}">← ${e ? esc(e.codigo) : "Equipos"}</a></p>
+    <h1>${e ? "Editar " + esc(e.codigo) : "Agregar equipo"}</h1>
+    <form id="f-eq">
+      ${campo("codigo", "Código", e?.codigo, `required maxlength="20" placeholder="Ej: AA-CY12" autocapitalize="characters"`)}
+      <label for="eq-tipo">Qué es</label>
+      <input id="eq-tipo" name="tipo" type="text" required maxlength="80" list="tipos-eq" value="${esc(e?.tipo ?? (tipos[0] ?? "Aire acondicionado"))}">
+      <datalist id="tipos-eq">${[...new Set([...tipos, "Aire acondicionado", "Nevera", "Ventilador", "Caja fuerte"])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+      ${campo("lugar", "Dónde está", e?.lugar, `required placeholder="Ej: Cy 12, Recepción, Cocina"`)}
+      <label>Áreas responsables <span class="ayuda">(sus líderes reciben los avisos; Mantenimiento lo ve siempre)</span></label>
+      ${areas.map((a) => `<label class="check"><input type="checkbox" name="areas" value="${a.id}" ${e?.areas.includes(a.id) ? "checked" : ""}> ${esc(a.nombre)}</label>`).join("")}
+      ${e ? `<label for="eq-estado">Estado</label><select id="eq-estado" name="estado">
+        ${[["funciona", "Funciona"], ["falla", "Con falla"], ["fuera", "Fuera de servicio"], ["", "Sin confirmar"]].map(([k, v]) => `<option value="${k}" ${(e.estado ?? "") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <p class="ayuda">Normalmente cambia solo al reportar un daño o registrar un mantenimiento.</p>` : ""}
+      ${campo("marca", `Marca <span class="ayuda">(opcional)</span>`, e?.marca)}
+      ${campo("modelo", `Modelo <span class="ayuda">(opcional)</span>`, e?.modelo)}
+      ${campo("capacidad", `Capacidad <span class="ayuda">(opcional, ej: 12.000 BTU)</span>`, e?.capacidad)}
+      ${campo("serie", `Número de serie <span class="ayuda">(opcional)</span>`, e?.serie)}
+      ${campo("proveedor", `Proveedor o técnico <span class="ayuda">(opcional)</span>`, e?.proveedor)}
+      <label>Instalado</label>
+      <div class="opciones">${[["no", "No se sabe"], ["anio", "Solo el año"], ["fecha", "Fecha exacta"]].map(([k, v]) => `<label><input type="radio" name="inst" value="${k}" ${inst === k ? "checked" : ""}><span>${v}</span></label>`).join("")}</div>
+      <div id="inst-anio" hidden><label for="eq-anio">Año</label><input id="eq-anio" name="anio" type="number" min="1990" max="${new Date().getFullYear()}" value="${e?.instalado?.slice(0, 4) ?? ""}"></div>
+      <div id="inst-fecha" hidden><label for="eq-instalado">Fecha</label><input id="eq-instalado" name="instalado" type="date" max="${diaLocal()}" value="${e?.instalado && !e.instalado_aprox ? e.instalado : ""}"></div>
+      <label>Preventivo cada…</label>
+      <div class="opciones">${FREC.map((n) => `<label><input type="radio" name="frec" value="${n}" ${frec === n ? "checked" : ""}><span>${n} días</span></label>`).join("")}
+        <label><input type="radio" name="frec" value="otro" ${frecOtro ? "checked" : ""}><span>Otro</span></label>
+        <label><input type="radio" name="frec" value="" ${!frec ? "checked" : ""}><span>Aún no sé</span></label></div>
+      <div id="frec-otro" hidden><label for="eq-dias">Cada cuántos días</label><input id="eq-dias" name="dias" type="number" min="1" max="3650" value="${frecOtro ? frec : ""}"></div>
+      <div id="frec-prox" hidden><label for="eq-prox">Próximo preventivo <span class="ayuda">(vacío = se calcula solo)</span></label>
+        <input id="eq-prox" name="proximo" type="date" value="${e?.proximo_preventivo ?? ""}"></div>
+      <p class="ayuda" id="frec-nota">Con "Aún no sé" no se crean avisos de preventivo para este aparato.</p>
+      <label for="eq-notas">Notas <span class="ayuda">(opcional)</span></label>
+      <textarea id="eq-notas" name="notas" maxlength="2000" style="min-height:80px">${esc(e?.notas ?? "")}</textarea>
+      <label>Fotos del aparato <span class="ayuda">(opcional, hasta ${MAX_FOTOS}${fotosEq.length ? `; ya tiene ${fotosEq.length}` : ""})</span></label>
+      ${fotosHtml(fotosEq, true)}
+      <div id="fotos-eq"></div>
+      <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="${e ? "#/equipo/" + e.id : "#/equipos"}">Cancelar</a></div>
+    </form>`;
+  cargarFotos();
+  const f = document.getElementById("f-eq");
+  const sel = quedan > 0 ? selectorFotos(document.getElementById("fotos-eq"), { max: quedan }) : { fotos: [] };
+  const mostrar = () => {
+    document.getElementById("inst-anio").hidden = f.inst.value !== "anio";
+    document.getElementById("inst-fecha").hidden = f.inst.value !== "fecha";
+    document.getElementById("frec-otro").hidden = f.frec.value !== "otro";
+    document.getElementById("frec-prox").hidden = !f.frec.value;
+    document.getElementById("frec-nota").hidden = !!f.frec.value;
+  };
+  f.querySelectorAll("input[name=inst], input[name=frec]").forEach((r) => r.addEventListener("change", mostrar));
+  mostrar();
+  alEnviar(f, async (d) => {
+    const txt = (k) => String(d.get(k) ?? "").trim() || null;
+    const frecV = d.get("frec") === "otro" ? Number(d.get("dias")) || null : Number(d.get("frec")) || null;
+    if (d.get("frec") === "otro" && !frecV) throw new Error("Escribe cada cuántos días toca el preventivo.");
+    let instalado = null, aprox = false;
+    if (d.get("inst") === "anio") {
+      const a = Number(d.get("anio"));
+      if (!(a >= 1990 && a <= new Date().getFullYear())) throw new Error("Escribe el año de instalación.");
+      instalado = `${a}-01-01`; aprox = true;
+    } else if (d.get("inst") === "fecha") {
+      instalado = txt("instalado");
+      if (!instalado) throw new Error("Elige la fecha de instalación.");
+    }
+    const fila = {
+      codigo: txt("codigo"), tipo: txt("tipo"), lugar: txt("lugar"), areas: d.getAll("areas"),
+      marca: txt("marca"), modelo: txt("modelo"), capacidad: txt("capacidad"), serie: txt("serie"), proveedor: txt("proveedor"), notas: txt("notas"),
+      instalado, instalado_aprox: aprox, frecuencia_dias: frecV,
+      proximo_preventivo: frecV ? txt("proximo") : null,
+    };
+    if (!fila.codigo || !fila.tipo || !fila.lugar) throw new Error("Faltan el código, qué es o dónde está.");
+    if (e) fila.estado = d.get("estado") || null;
+    // Si cambió la frecuencia y no se tocó la fecha, la base de datos recalcula el próximo preventivo
+    if (e && frecV !== e.frecuencia_dias && fila.proximo_preventivo === e.proximo_preventivo) delete fila.proximo_preventivo;
+    let guardado;
+    try {
+      guardado = e ? await q(sb.from("equipos").update(fila).eq("id", e.id).select("id").single())
+        : await q(sb.from("equipos").insert({ id: uuid(), hotel_id: S.hotel.id, estado: "funciona", ...fila }).select("id").single());
+    } catch (err) {
+      if (/duplicate|unique/i.test(err.message)) throw new Error("Ya hay un aparato con el código " + fila.codigo.toUpperCase() + " en este hotel.");
+      throw err;
+    }
+    const pend = await guardarFotos(sel, { hotel_id: S.hotel.id, equipo_id: guardado.id }).catch((err) => { aviso(err.message, true); return false; });
+    aviso((e ? "Ficha guardada." : "Aparato agregado.") + (pend ? " Las fotos se enviarán solas cuando haya señal." : ""));
+    ir("equipo/" + guardado.id);
+  });
+}
+
+// Etiquetas para imprimir: uno o varios en hoja carta (6 × 6 cm, 12 por hoja)
+async function vEtiquetas(_, params) {
+  if (!veoEquipos()) throw new Error("Esta sección es para Mantenimiento, los líderes y el gerente.");
+  const pedidos = (params.get("ids") ?? "").split(",").filter(Boolean);
+  const [todos, { default: qrcode }] = await Promise.all([
+    q(sb.from("equipos").select("id, codigo, lugar, tipo").eq("hotel_id", S.hotel.id).is("baja_en", null).order("codigo")),
+    import("./qrcode.js"),
+  ]);
+  const elegido = (e) => !pedidos.length || pedidos.includes(e.id);
+  const svg = (id) => { const c = qrcode(0, "M"); c.addData(enlaceQR(id)); c.make(); return c.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); };
+  app.innerHTML = `<p><a href="${pedidos.length === 1 ? "#/equipo/" + pedidos[0] : "#/equipos"}">← Volver</a></p>
+    <h1>Etiquetas QR</h1>
+    <p class="meta">Marca las que quieres imprimir. Salen en hoja carta, 12 por hoja, de 6 × 6 cm. También puedes guardarlas como PDF desde la ventana de imprimir.</p>
+    <div class="acciones" style="margin-top:0"><button class="btn" id="imprimir">Imprimir</button>
+      <button class="btn sec chico" id="todas">Marcar todas</button><button class="btn sec chico" id="ninguna">Ninguna</button></div>
+    <div class="elegir-etq">${todos.map((e) => `<label class="check"><input type="checkbox" value="${e.id}" ${elegido(e) ? "checked" : ""}> ${esc(e.codigo)} · ${esc(e.lugar)}</label>`).join("")}</div>
+    <div class="hoja-etiquetas" id="hoja-etq">${todos.map((e) => `<div class="etq" data-id="${e.id}" ${elegido(e) ? "" : "hidden"}>
+        ${svg(e.id)}<b>${esc(e.codigo)}</b><small>${esc(S.hotel.nombre)} · ${esc(e.lugar)}</small><small>Escanéame para ver o reportar</small></div>`).join("")}</div>`;
+  const sinc = () => app.querySelectorAll(".elegir-etq input").forEach((c) => (app.querySelector(`.etq[data-id="${c.value}"]`).hidden = !c.checked));
+  app.querySelectorAll(".elegir-etq input").forEach((c) => c.addEventListener("change", sinc));
+  alClic("#todas", () => { app.querySelectorAll(".elegir-etq input").forEach((c) => (c.checked = true)); sinc(); });
+  alClic("#ninguna", () => { app.querySelectorAll(".elegir-etq input").forEach((c) => (c.checked = false)); sinc(); });
+  alClic("#imprimir", () => {
+    if (!app.querySelector(".etq:not([hidden])")) throw new Error("Marca al menos una etiqueta.");
+    window.print();
+  });
+}
+
+// Mi turno: aviso corto para Mantenimiento y los líderes de las áreas responsables
+async function lineaEquipos() {
+  if (!equiposActivo() || !(soyMant() || alMenos("lider"))) return "";
+  const lista = await q(sb.from("equipos").select("id, estado, proximo_preventivo").eq("hotel_id", S.hotel.id).is("baja_en", null)).catch(() => []);
+  const fallas = lista.filter((e) => e.estado === "falla" || e.estado === "fuera").length;
+  const vencidos = lista.filter((e) => e.proximo_preventivo && diasHasta(e.proximo_preventivo) < 0).length;
+  const semana = lista.filter((e) => e.proximo_preventivo && diasHasta(e.proximo_preventivo) >= 0 && diasHasta(e.proximo_preventivo) <= 7).length;
+  const partes = [fallas && plural(fallas, "con falla", "con falla"), vencidos && plural(vencidos, "preventivo vencido", "preventivos vencidos"),
+    semana && plural(semana, "preventivo esta semana", "preventivos esta semana")].filter(Boolean);
+  if (!partes.length) return "";
+  return `<a class="tarjeta franja-eq ${fallas || vencidos ? "rojo" : ""}" href="#/equipos${vencidos ? "?ver=vencido" : fallas ? "" : "?ver=semana"}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1z"/></svg>
+    <span>Equipos: ${partes.join(" · ")}</span></a>`;
 }
 
 // ===== Ajustes =====
@@ -2262,7 +2745,7 @@ function aModulos(panel, recargar) {
     const m = S.modulos.find((x) => x.modulo === k) ?? { activo: false, areas: [] };
     return `<form class="tarjeta" data-mod="${k}"><div class="titulo">${esc(def.nombre)}</div><p class="meta">${esc(def.desc)}</p>
       <label class="check"><input type="checkbox" name="activo" ${m.activo ? "checked" : ""}> Activo en ${esc(S.hotel.nombre)}</label>
-      <label>Áreas que lo usan <span class="ayuda">(el gerente lo ve siempre que esté activo)</span></label>
+      <label>${esc(def.areas)} <span class="ayuda">(el gerente lo ve siempre que esté activo)</span></label>
       ${areas.map((a) => `<label class="check"><input type="checkbox" name="area" value="${a.id}" ${m.areas.includes(a.id) ? "checked" : ""}> ${esc(a.nombre)}</label>`).join("")}
       <div class="acciones"><button class="btn" type="submit">Guardar</button></div></form>`;
   }).join("") + `<p class="ayuda">Pruébalo primero en el Hotel de pruebas. Apagar un módulo lo oculta, pero no borra lo que ya se registró.</p>`;
@@ -2451,11 +2934,15 @@ function describir(r) {
   const cosa = TABLA[r.tabla] ?? r.tabla;
   const d = r.despues ?? {}, a = r.antes ?? {};
   let detalle = "";
-  if (r.accion === "INSERT") detalle = d.titulo ?? d.descripcion ?? d.texto ?? d.nombre ?? (r.tabla === "checklist_registros" ? `${d.fecha} · ${turnoDe(d.turno_id)}` : null) ?? (r.tabla === "modulos_hotel" ? MODULOS[d.modulo]?.nombre : null) ?? (r.tabla === "membresias" ? `${nombreDe(d.perfil_id)} como ${ROL[d.rol] ?? d.rol}` : "");
+  if (r.accion === "INSERT" && r.tabla === "equipos") detalle = `${d.codigo} · ${d.lugar} (${d.tipo})`;
+  else if (r.accion === "INSERT" && r.tabla === "equipo_registros") detalle = `${REG_EQ[d.tipo] ?? d.tipo}${d.externo_nombre ? " por " + d.externo_nombre : ""}${d.texto ? ": " + d.texto : ""}`;
+  else if (r.accion === "INSERT") detalle = d.titulo ?? d.descripcion ?? d.texto ?? d.nombre ?? (r.tabla === "checklist_registros" ? `${d.fecha} · ${turnoDe(d.turno_id)}` : null) ?? (r.tabla === "modulos_hotel" ? MODULOS[d.modulo]?.nombre : null) ?? (r.tabla === "membresias" ? `${nombreDe(d.perfil_id)} como ${ROL[d.rol] ?? d.rol}` : "");
   else if (r.accion === "UPDATE") {
     const cambios = Object.keys(d).filter((k) => JSON.stringify(d[k]) !== JSON.stringify(a[k]));
-    const nombres = { hecho: "hecho", nombre: "nombre", texto: "texto", areas: "áreas", turno_id: "turno", estado: "estado", asignada_a: "asignada a", rol: "rol", area_id: "área", activa: "acceso", activo: "activo", descripcion: "descripción", urgencia: "urgencia", motivo_anulacion: "motivo" };
-    const val = (k, v) => k === "asignada_a" ? nombreDe(v) : k === "area_id" ? areaDe(v) : k === "estado" ? (EST_N[v] ?? EST_T[v] ?? v) : k === "rol" ? ROL[v]
+    const nombres = { hecho: "hecho", nombre: "nombre", texto: "texto", areas: "áreas", turno_id: "turno", estado: "estado", asignada_a: "asignada a", rol: "rol", area_id: "área", activa: "acceso", activo: "activo", descripcion: "descripción", urgencia: "urgencia", motivo_anulacion: "motivo",
+      codigo: "código", lugar: "lugar", tipo: "tipo", marca: "marca", modelo: "modelo", capacidad: "capacidad", serie: "serie", proveedor: "proveedor", notas: "notas",
+      frecuencia_dias: "preventivo cada (días)", proximo_preventivo: "próximo preventivo", ultimo_mant: "último mantenimiento", instalado: "instalado", baja_en: "dado de baja", baja_motivo: "motivo de baja" };
+    const val = (k, v) => k === "asignada_a" ? nombreDe(v) : k === "area_id" ? areaDe(v) : k === "estado" ? (EST_N[v] ?? EST_T[v] ?? EST_EQ[v] ?? v ?? "sin confirmar") : k === "rol" ? ROL[v]
       : k === "hecho" ? (v ? "sí" : "no") : k === "turno_id" ? turnoDe(v) : k === "areas" ? (v ?? []).map(areaDe).join(", ") || "ninguna" : String(v ?? "—");
     detalle = cambios.filter((k) => nombres[k]).map((k) => `${nombres[k]}: ${val(k, a[k])} → ${val(k, d[k])}`).join("; ");
     if (r.tabla === "membresias") detalle = nombreDe(d.perfil_id) + (detalle ? " · " + detalle : "");
@@ -2465,20 +2952,35 @@ function describir(r) {
   // A qué se refiere el registro y adónde lleva al tocarlo (novedad, tarea, o donde se escribió el comentario)
   const x = r.accion === "DELETE" ? {} : d;
   const enlace = r.tabla === "novedades" ? "novedad/" + r.registro_id : r.tabla === "tareas" ? "tarea/" + r.registro_id
+    : r.tabla === "equipos" ? (r.accion === "DELETE" ? null : "equipo/" + r.registro_id) : x.equipo_id && r.tabla !== "fotos" ? "equipo/" + x.equipo_id
     : x.novedad_id ? "novedad/" + x.novedad_id : x.tarea_id ? "tarea/" + x.tarea_id : null;
-  const sobre = r.accion === "UPDATE" && ["novedades", "tareas"].includes(r.tabla) ? (x.titulo ?? x.descripcion ?? "") : "";
+  const sobre = r.accion === "UPDATE" && ["novedades", "tareas"].includes(r.tabla) ? (x.titulo ?? x.descripcion ?? "")
+    : r.accion === "UPDATE" && r.tabla === "equipos" ? `${x.codigo} · ${x.lugar}` : "";
   return { cosa, detalle: String(detalle ?? "").slice(0, 200), sobre: sobre.length > 90 ? sobre.slice(0, 90) + "…" : sobre, enlace };
 }
 
 async function vLog(_, params) {
   if (!alMenos("lider")) throw new Error("El registro de actividad es solo para líderes, gerentes y administradores.");
   const hoy = new Date().toISOString().slice(0, 10);
-  const f = { desde: params.get("desde") ?? new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), hasta: params.get("hasta") ?? hoy, tabla: params.get("tabla") ?? "", persona: params.get("persona") ?? "" };
+  const f = { desde: params.get("desde") ?? new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), hasta: params.get("hasta") ?? hoy, tabla: params.get("tabla") ?? "", persona: params.get("persona") ?? "",
+    equipo: params.get("equipo") ?? "", area: params.get("area") ?? "" };
+  // "Equipos (todo)": fichas, daños, mantenimientos y sus tareas; se puede acotar a un aparato o a un área responsable
+  const soloEq = f.tabla === "equipos*";
+  const equipos = soloEq ? await q(sb.from("equipos").select("id, codigo, lugar, areas").eq("hotel_id", S.hotel.id).order("codigo")) : [];
+  let idsEq = null;
+  if (soloEq && (f.equipo || f.area)) {
+    const elegidos = equipos.filter((e) => (!f.equipo || e.id === f.equipo) && (!f.area || e.areas.includes(f.area))).map((e) => e.id);
+    const [regs, tars] = elegidos.length ? await Promise.all([
+      q(sb.from("equipo_registros").select("id").in("equipo_id", elegidos)),
+      q(sb.from("tareas").select("id").in("equipo_id", elegidos))]) : [[], []];
+    idsEq = [...elegidos, ...regs.map((x) => x.id), ...tars.map((x) => x.id)];
+  }
   const consulta = (lim) => {
     let c = sb.from("log_auditoria").select("*").eq("hotel_id", S.hotel.id)
       .gte("en", new Date(f.desde + "T00:00").toISOString()).lt("en", new Date(new Date(f.hasta + "T00:00").getTime() + 864e5).toISOString())
       .order("en", { ascending: false }).limit(lim);
-    if (f.tabla) c = c.eq("tabla", f.tabla);
+    if (soloEq) c = idsEq ? c.in("registro_id", idsEq.length ? idsEq : [uuid()]) : c.in("tabla", ["equipos", "equipo_registros"]);
+    else if (f.tabla) c = c.eq("tabla", f.tabla);
     if (f.persona) c = c.eq("perfil_id", f.persona);
     return c;
   };
@@ -2488,8 +2990,10 @@ async function vLog(_, params) {
     <p class="meta">Todo lo que se crea o cambia queda aquí automáticamente y no se puede editar.${todoElHotel() ? "" : ` Ves lo que toca a ${esc(areasTexto(S.misAreas))}.`}</p>
     <form class="filtros" id="filtros">
       <input type="date" name="desde" value="${f.desde}" aria-label="Desde"><input type="date" name="hasta" value="${f.hasta}" aria-label="Hasta">
-      <select name="tabla" aria-label="Qué">${opt("", "Todo", f.tabla)}${Object.entries(TABLA).map(([k, v]) => opt(k, v[0].toUpperCase() + v.slice(1), f.tabla)).join("")}</select>
+      <select name="tabla" aria-label="Qué">${opt("", "Todo", f.tabla)}${S.modulos.some((m) => m.modulo === "equipos") && veoEquipos() ? opt("equipos*", "Equipos (todo)", f.tabla) : ""}${Object.entries(TABLA).map(([k, v]) => opt(k, v[0].toUpperCase() + v.slice(1), f.tabla)).join("")}</select>
       <select name="persona" aria-label="Persona">${opt("", "Todas las personas", f.persona)}${S.personas.map((p) => opt(p.id, p.nombre, f.persona)).join("")}</select>
+      ${soloEq ? `<select name="equipo" aria-label="Aparato o lugar">${opt("", "Todos los aparatos", f.equipo)}${equipos.map((e) => opt(e.id, `${e.codigo} · ${e.lugar}`, f.equipo)).join("")}</select>
+        <select name="area" aria-label="Área responsable">${opt("", "Todas las áreas", f.area)}${S.areas.filter((a) => equipos.some((e) => e.areas.includes(a.id))).map((a) => opt(a.id, a.nombre, f.area)).join("")}</select>` : ""}
     </form>
     <div class="acciones" style="margin-top:0;margin-bottom:12px"><button class="btn sec chico" id="csv">Descargar para Excel (CSV)</button></div>
     ${filas.length ? filas.map((r) => { const x = describir(r); const et = x.enlace ? "a" : "div"; return `<${et} class="tarjeta log ${x.enlace ? "con-enlace" : ""}" ${x.enlace ? `href="#/${esc(x.enlace)}"` : ""}>
@@ -2568,7 +3072,7 @@ async function arrancar() {
   // Si la última vez se dejó abierta y pasó el tiempo, se pide el PIN otra vez
   if (inactivo()) { guardar("bloqueada", "1"); guardar("actividad", null); }
   // Si ya se está en la entrada, ir() no cambia la dirección y hay que pintarla aquí
-  const aEntrar = () => (location.hash === "#/entrar" ? enrutar() : ir("entrar"));
+  const aEntrar = () => (location.hash === "#/entrar" || rutaActual() === "e" ? enrutar() : ir("entrar"));
   if (leer("bloqueada")) return aEntrar();
   try {
     if (!(await cargarUsuario())) return aEntrar();
@@ -2588,7 +3092,11 @@ async function arrancar() {
   if (elegido) await entrarAlHotel(elegido.hotel_id);
   guardar("actividad", String(Date.now()));
   const destino = location.hash.replace(/^#\/?/, "").split("/")[0];
-  if (!S.hotel) ir("hotel");
+  let volver = null;
+  try { volver = sessionStorage.getItem("volver"); sessionStorage.removeItem("volver"); } catch { /* sin almacenamiento */ }
+  if (volver && destino === "entrar") location.hash = volver;
+  else if (!S.hotel && RUTAS_EQUIPO.includes(destino)) enrutar();
+  else if (!S.hotel) ir("hotel");
   else if (!destino || ["entrar", "hotel"].includes(destino)) ir("inicio");
   else enrutar();
   pintarSenal();
