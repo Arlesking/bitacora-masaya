@@ -2333,6 +2333,7 @@ async function vEquipoForm([id]) {
       <datalist id="tipos-eq">${[...new Set([...tipos, "Aire acondicionado", "Nevera", "Ventilador", "Caja fuerte"])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       ${campo("lugar", "Dónde está", e?.lugar, `required placeholder="Ej: Cy 12, Recepción, Cocina"`)}
       <label>Áreas responsables <span class="ayuda">(sus líderes reciben los avisos; Mantenimiento lo ve siempre)</span></label>
+      ${alMenos("gerente") ? `<p class="ayuda">¿Falta un área? <a href="#/admin?ver=areas">Agrégala en Ajustes → Áreas</a> y vuelve aquí.</p>` : ""}
       ${areas.map((a) => `<label class="check"><input type="checkbox" name="areas" value="${a.id}" ${e?.areas.includes(a.id) ? "checked" : ""}> ${esc(a.nombre)}</label>`).join("")}
       ${e ? `<label for="eq-estado">Estado</label><select id="eq-estado" name="estado">
         ${[["funciona", "Funciona"], ["falla", "Con falla"], ["fuera", "Fuera de servicio"], ["", "Sin confirmar"]].map(([k, v]) => `<option value="${k}" ${(e.estado ?? "") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
@@ -2459,7 +2460,7 @@ function pestanasAjustes() {
   const lidera = areasQueLidero().length > 0;
   return [
     ...(todoElHotel() || lidera ? [["personas", "Personas"]] : []),
-    ...(esAdmin() ? [["areas", "Áreas"]] : []),
+    ...(alMenos("gerente") ? [["areas", "Áreas"]] : []),
     ...(lidera ? [["turnos", "Turnos"]] : []),
     ...(esAdmin() ? [["tipos", "Tipos de novedad"]] : []),
     ...(lidera && usaModulo("checklist") ? [["checklists", "Checklists"]] : []),
