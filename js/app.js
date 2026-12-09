@@ -2317,7 +2317,7 @@ async function vEquipoForm([id]) {
     q(sb.from("equipos").select("tipo").eq("hotel_id", S.hotel.id)).then((r) => [...new Set(r.map((x) => x.tipo))]),
     id ? q(sb.from("fotos").select("id, ruta, borrada_en").eq("equipo_id", id).is("borrada_en", null)) : [],
   ]);
-  const areas = S.areas.filter((a) => a.activa && !(modEquipos()?.areas ?? []).includes(a.id));
+  const areas = S.areas.filter((a) => a.activa);
   const FREC = [30, 60, 90, 180];
   const frec = e?.frecuencia_dias ?? null, frecOtro = frec && !FREC.includes(frec);
   const inst = !e?.instalado ? "no" : e.instalado_aprox ? "anio" : "fecha";
@@ -2332,7 +2332,7 @@ async function vEquipoForm([id]) {
       <input id="eq-tipo" name="tipo" type="text" required maxlength="80" list="tipos-eq" value="${esc(e?.tipo ?? (tipos[0] ?? "Aire acondicionado"))}">
       <datalist id="tipos-eq">${[...new Set([...tipos, "Aire acondicionado", "Nevera", "Ventilador", "Caja fuerte"])].map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       ${campo("lugar", "Dónde está", e?.lugar, `required placeholder="Ej: Cy 12, Recepción, Cocina"`)}
-      <label>Áreas responsables <span class="ayuda">(sus líderes reciben los avisos; Mantenimiento lo ve siempre)</span></label>
+      <label>Áreas responsables <span class="ayuda">(sus líderes reciben los avisos; Mantenimiento lo ve y lo arregla siempre)</span></label>
       ${areas.map((a) => `<label class="check"><input type="checkbox" name="areas" value="${a.id}" ${e?.areas.includes(a.id) ? "checked" : ""}> ${esc(a.nombre)}</label>`).join("")}
       ${e ? `<label for="eq-estado">Estado</label><select id="eq-estado" name="estado">
         ${[["funciona", "Funciona"], ["falla", "Con falla"], ["fuera", "Fuera de servicio"], ["", "Sin confirmar"]].map(([k, v]) => `<option value="${k}" ${(e.estado ?? "") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
