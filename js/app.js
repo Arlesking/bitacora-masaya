@@ -563,7 +563,7 @@ async function enrutar() {
 
   // La página del QR (#/e/...) se ve sin entrar. Si se pide reportar o registrar sin sesión,
   // se vuelve a ese aparato después de entrar.
-  if (!S.user && nombre !== "entrar" && nombre !== "e") {
+  if (!S.user && nombre !== "entrar") {
     if (RUTAS_EQUIPO.includes(nombre)) { try { sessionStorage.setItem("volver", location.hash); } catch { /* sin almacenamiento */ } }
     return ir("entrar");
   }
@@ -2005,6 +2005,7 @@ const fmtDiaEq = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "shor
 const diaTxt = (f) => (f ? fmtDiaEq.format(new Date(f + "T12:00")).replace(/\./g, "") : "—");
 const diasHasta = (f) => Math.round((new Date(f + "T12:00") - new Date(diaLocal() + "T12:00")) / 864e5);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const haceDias = (f) => { const d = -diasHasta(f); return d <= 0 ? "hoy" : d === 1 ? "ayer" : "hace " + d + " días"; };
 function proximoTexto(f) {
   if (!f) return "Sin definir";
   const d = diasHasta(f);
@@ -2044,7 +2045,7 @@ function cajaEstado(e, pub) {
 }
 const filaDato = (k, v, clase = "") => (v ? `<div><span>${esc(k)}</span><b class="${clase}">${esc(v)}</b></div>` : "");
 function datosPublicos(e) {
-  return filaDato("Último mantenimiento", e.ultimo_mant ? `${e.ultimo_mant_tipo === "preventivo" ? "Preventivo" : "Correctivo"} · ${diaTxt(e.ultimo_mant)}` : "Sin registro")
+  return filaDato("Último mantenimiento", e.ultimo_mant ? `${e.ultimo_mant_tipo === "preventivo" ? "Preventivo" : "Correctivo"} · ${diaTxt(e.ultimo_mant)} · ${haceDias(e.ultimo_mant)}` : "Sin registro")
     + filaDato("Próximo preventivo", proximoTexto(e.proximo_preventivo), proximoClase(e.proximo_preventivo));
 }
 
@@ -2101,7 +2102,7 @@ async function vEquipo([id]) {
     ${tareas.length ? `<h2>Tareas abiertas</h2>${tareas.map(tarjetaTarea).join("")}` : ""}
     <h2>Hoja de vida</h2>
     ${regs.length ? `<div class="linea">${regs.map((r) => `<div class="ev ${r.tipo === "dano" ? "" : r.tipo === "baja" ? "est" : "ok"}">
-        <div class="q">${REG_EQ[r.tipo]} · ${diaTxt(r.fecha)}${r.queda && r.tipo !== "dano" ? ` · <span class="chip est-${CLASE_EQ[r.queda]}">Queda: ${EST_EQ[r.queda]}</span>` : ""}</div>
+        <div class="q">${REG_EQ[r.tipo]}${r.incluye_preventivo ? " + limpieza/preventivo" : ""} · ${diaTxt(r.fecha)}${r.queda && r.tipo !== "dano" ? ` · <span class="chip est-${CLASE_EQ[r.queda]}">Queda: ${EST_EQ[r.queda]}</span>` : ""}</div>
         <div class="meta">${quienReg(r)}${tareaDano(r)}</div>
         ${r.texto ? `<p class="desc">${esc(r.texto)}</p>` : ""}${fotosHtml(fotosDe(r.id), true)}</div>`).join("")}</div>`
       : `<p class="vacio chico">Todavía no hay daños ni mantenimientos registrados.</p>`}`;
@@ -2178,6 +2179,12 @@ async function vMantenimiento([id]) {
       <label>Tipo</label>
       <div class="opciones"><label><input type="radio" name="tipo" value="preventivo" ${pub.estado === "funciona" ? "checked" : ""}><span>Preventivo</span></label>
         <label><input type="radio" name="tipo" value="correctivo" ${pub.estado === "funciona" ? "" : "checked"}><span>Correctivo</span></label></div>
+      <div id="incluye-prev" ${pub.estado === "funciona" ? "hidden" : ""}>
+        <label>¿También se hizo limpieza/preventivo?</label>
+        <div class="opciones"><label><input type="radio" name="incluye" value="no" checked><span>No</span></label>
+          <label><input type="radio" name="incluye" value="si"><span>Sí</span></label></div>
+        <p class="ayuda">Si dices que sí, el conteo para el próximo preventivo vuelve a empezar desde esta fecha.</p>
+      </div>
       <label for="fecha">¿Cuándo se hizo?</label>
       <input id="fecha" name="fecha" type="date" required value="${diaLocal()}" max="${diaLocal()}">
       <label for="texto">¿Qué se hizo?</label>
@@ -2202,6 +2209,9 @@ async function vMantenimiento([id]) {
     </form>`;
   const f = document.getElementById("f-mant");
   const sel = selectorFotos(document.getElementById("fotos-mant"));
+  f.querySelectorAll("input[name=tipo]").forEach((r) => r.addEventListener("change", () => {
+    document.getElementById("incluye-prev").hidden = f.tipo.value !== "correctivo";
+  }));
   f.querySelectorAll("input[name=quien]").forEach((r) => r.addEventListener("change", () => {
     const ext = f.quien.value === "externo";
     document.getElementById("externo").hidden = !ext;
@@ -2214,6 +2224,7 @@ async function vMantenimiento([id]) {
     if (externo && !String(d.get("ext_nombre")).trim()) throw new Error("Escribe el nombre del técnico.");
     const regId = uuid();
     await q(sb.rpc("registrar_mantenimiento", { p_id: regId, p_equipo: id, p_tipo: d.get("tipo"), p_fecha: d.get("fecha"), p_texto: texto, p_queda: d.get("queda"),
+      p_incluye_preventivo: d.get("tipo") === "correctivo" && d.get("incluye") === "si",
       p_externo_nombre: externo ? d.get("ext_nombre") : null, p_externo_empresa: externo ? d.get("ext_empresa") : null, p_externo_tel: externo ? d.get("ext_tel") : null }));
     const pend = await guardarFotos(sel, { hotel_id: pub.hotel_id, equipo_registro_id: regId }).catch((err) => { aviso(err.message, true); return false; });
     aviso("Mantenimiento registrado." + (pend ? " Las fotos se enviarán solas cuando haya señal." : ""));
