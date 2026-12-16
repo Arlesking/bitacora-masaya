@@ -3100,7 +3100,7 @@ const HABITACIONES = (() => {
   return {
     "4d333173-5315-4bf2-9a08-e9e087cbf12e": cayena,     // Cayena by Masaya
     "713308e4-0bb2-43f8-95b3-458bb7d9549c": tayrona,    // Masaya Tayrona & Beach Club
-    "01bbf191-4096-458e-b174-3c7ab07e0c9a": cayena,     // Hotel de pruebas
+    "01bbf191-4096-458e-b174-3c7ab07e0c9a": [...cayena, ...tayrona],   // Hotel de pruebas: las de los dos hoteles
   };
 })();
 // Lo que acepta el huésped en su pantalla. PENDIENTE: confirmar el texto con Masaya.
