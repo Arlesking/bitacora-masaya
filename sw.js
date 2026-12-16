@@ -28,6 +28,8 @@ self.addEventListener("fetch", (e) => {
       if (res.ok) { const copia = res.clone(); e.waitUntil(caches.open(PAGINA).then((c) => c.put(r, copia))); }
       return res;
     })));
+  } else if (url.hostname.endsWith(".supabase.co") && (url.pathname.startsWith("/rest/v1/checkins") || url.pathname === "/rest/v1/rpc/marcar_checkin")) {
+    // Datos de huéspedes del check-in: nunca se guardan en el celular
   } else if (url.hostname.endsWith(".supabase.co") && url.pathname.startsWith("/rest/v1/")) {
     // Lecturas. Las funciones de solo lectura (rpc) van por POST: se guardan según lo que se pidió.
     if (r.method === "GET" || r.method === "HEAD") e.respondWith(datos(e, r, ""));

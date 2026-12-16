@@ -9,3 +9,7 @@ export const CLARITY_ID = "z63nljyeoc";
 // Fotos en novedades y tareas. false = se ocultan los botones para agregar fotos.
 // No se borra nada: las fotos ya guardadas se siguen viendo y se puede volver a encender.
 export const FOTOS_ACTIVAS = true;
+
+// Check-in con fotos del documento: dirección de la app web de Apps Script (apps-script/checkin),
+// la que termina en /exec. Vacío = apagado. Además el administrador lo enciende por hotel en Ajustes → Módulos.
+export const CHECKIN_URL = "";
