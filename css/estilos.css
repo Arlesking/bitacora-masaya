@@ -448,3 +448,17 @@ main:has(.escribir-caja) { padding-bottom: 104px; }
   #app { margin: 0 !important; padding: 0 !important; max-width: none !important; }
   .hoja-etiquetas { grid-template-columns: repeat(3, 6cm); gap: 3mm; margin: 0; }
 }
+
+/* Check-in */
+.ci-foto { width: calc(50% - 5px); height: 120px; display: grid; place-items: center; text-align: center; color: var(--suave); font-size: .9rem; }
+.ci-foto { overflow: hidden; }
+.ci-foto img { position: absolute; inset: 0; object-fit: contain; background: #fff; }
+#ci-huespedes { margin-top: 12px; }
+.ci-aviso { background: #fff7db; color: #7a5d00; border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; font-size: .9rem; }
+.ci-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.ci-campos .ancho { grid-column: 1 / -1; }
+.ci-campos input.ci-vacio { background: #fffbe6; }
+.ci-quien { font-weight: 700; margin: 12px 0 4px; }
+.ci-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.ci-fila span { overflow-wrap: anywhere; }
+.ci-fila b { display: block; font-size: .72rem; color: var(--suave); font-weight: 600; }

@@ -1,5 +1,5 @@
 import { sb } from "./sb.js";
-import { FOTOS_ACTIVAS } from "./config.js";
+import { FOTOS_ACTIVAS, CHECKIN_URL } from "./config.js";
 import { medirPantalla, medirContexto } from "./medicion.js";
 
 // ===== Utilidades =====
@@ -15,6 +15,7 @@ const TABLA = { perfiles: "persona", novedades: "novedad", tareas: "tarea", come
 const MODULOS = {
   checklist: { nombre: "Checklist", desc: "Listas de puntos por área y turno que el personal marca en su turno.", areas: "Áreas que lo usan" },
   equipos: { nombre: "Equipos (QR)", desc: "Ficha de cada aparato con código QR, daños, mantenimientos y avisos de preventivo.", areas: "Área que arregla (Mantenimiento)" },
+  checkin: { nombre: "Check-in", desc: "Foto del documento del huésped, lectura automática y datos listos para copiar a NewHotel. Las fotos se guardan en el Drive de recepción, no en la bitácora.", areas: "Áreas que lo usan (Recepción)" },
 };
 const ACCION = { INSERT: "creó", UPDATE: "cambió", DELETE: "eliminó" };
 
@@ -550,7 +551,7 @@ const RUTAS = {
   "nueva-novedad": vNuevaNovedad, tareas: vTareas, tarea: vTarea, "nueva-tarea": vNuevaTarea,
   admin: vAdmin, log: vLog, checklist: vChecklist,
   e: vEquipo, equipo: vEquipo, reportar: vReportar, mantenimiento: vMantenimiento, equipos: vEquipos,
-  "equipo-nuevo": vEquipoForm, "equipo-editar": vEquipoForm, etiquetas: vEtiquetas,
+  "equipo-nuevo": vEquipoForm, "equipo-editar": vEquipoForm, etiquetas: vEtiquetas, checkin: vCheckin,
 };
 
 function ir(ruta) { location.hash = "#/" + ruta; }
@@ -574,7 +575,7 @@ async function enrutar() {
     a.dataset.ruta === nombre || (a.dataset.ruta === "novedades" && nombre === "novedad")
     || (a.dataset.ruta === "tareas" && nombre === "tarea")
     || (a.dataset.ruta === "nueva-novedad" && nombre === "nueva-tarea")
-    || (a.dataset.ruta === "mas" && ["checklist", "admin", "log", "equipos", "equipo", "equipo-nuevo", "equipo-editar", "etiquetas", "mantenimiento", "reportar"].includes(nombre))));
+    || (a.dataset.ruta === "mas" && ["checkin", "checklist", "admin", "log", "equipos", "equipo", "equipo-nuevo", "equipo-editar", "etiquetas", "mantenimiento", "reportar"].includes(nombre))));
   medirPantalla(nombre);
   if (S.hotel && nombre !== "inicio") refrescarInsignias();
   app.innerHTML = `<p class="cargando">Cargando…</p>`;
@@ -693,6 +694,7 @@ async function salir() {
   const { error } = await sb.auth.signOut();
   if (error) { try { localStorage.removeItem(sb.auth.storageKey); } catch { /* sin almacenamiento */ } }
   await borrarDatosGuardados();
+  borrarCheckin();
   Object.assign(S, { user: null, perfil: null, membresias: [], hotel: null, rol: null });
   pintarSenal();
   ir("entrar");
@@ -702,6 +704,7 @@ async function salir() {
 // para poder volver a entrar aunque no haya señal (entrarSinSenal). Con señal, entrar la renueva.
 function bloquear() {
   guardar("bloqueada", "1"); guardar("actividad", null);
+  borrarCheckin();
   Object.assign(S, { user: null, perfil: null, membresias: [], hotel: null, rol: null });
   pintarSenal();
   ir("entrar");
@@ -896,6 +899,7 @@ function abrirMas() {
   if (!S.hotel) return;
   const it = (ruta, icono, texto) => `<a class="hoja-it" href="#/${ruta}" data-cerrar><svg viewBox="0 0 24 24" aria-hidden="true">${icono}</svg>${texto}</a>`;
   const d = dialogo(`<div class="hoja-asa" data-cerrar></div><nav aria-label="Más opciones">
+    ${usaCheckin() ? it("checkin", `<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M14 10h4M14 14h3"/>`, "Check-in") : ""}
     ${usaModulo("checklist") ? it("checklist", `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h3M14 14.5h3"/>`, "Checklist") : ""}
     ${S.modulos.length && veoEquipos() ? it("equipos", `<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1z"/>`, "Equipos") : ""}
     ${alMenos("lider") ? it("log", `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`, "Registro de actividad") : ""}
@@ -3077,6 +3081,220 @@ async function revisarInactividad() {
 ["click", "keydown", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, marcarActividad, { passive: true }));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarInactividad(); });
 setInterval(revisarInactividad, 20000);
+// ===== Check-in (fotos del documento del huésped) =====
+// La pantalla vive aquí, pero las fotos y los datos del huésped NO se guardan en la bitácora:
+// se mandan a un Apps Script (apps-script/checkin) que los guarda en la carpeta de Drive de la
+// recepción del hotel, lee el documento con el OCR gratis de Drive y devuelve los campos.
+// Lo escrito solo vive en la memoria de esta pestaña: se borra al salir, al bloquearse o con "Nuevo check-in".
+const HABITACIONES = (() => {
+  const serie = (pre, desde, hasta, saltar = []) => Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i)
+    .filter((n) => !saltar.includes(n)).map((n) => pre + n);
+  const camas = (dorm) => "ABCDEFGH".split("").map((l) => `${dorm} ${l}`);
+  const cayena = serie("CY", 1, 11);
+  const tayrona = [...serie("S", 1, 19, [13]), ...serie("NBH", 1, 4), ...serie("MP", 1, 5),
+    ...["ARHUACO", "KANKUAMO", "WIWA", "KOGUI"].flatMap(camas)];
+  return {
+    "4d333173-5315-4bf2-9a08-e9e087cbf12e": cayena,     // Cayena by Masaya
+    "713308e4-0bb2-43f8-95b3-458bb7d9549c": tayrona,    // Masaya Tayrona & Beach Club
+    "01bbf191-4096-458e-b174-3c7ab07e0c9a": cayena,     // Hotel de pruebas
+  };
+})();
+const CAMPOS_CI = [
+  ["nombres", "Nombres"], ["primer_apellido", "Primer apellido"], ["segundo_apellido", "Segundo apellido"],
+  ["tipo_documento", "Tipo de documento"], ["numero_documento", "Número de documento"],
+  ["sexo", "Sexo (M/F)"], ["fecha_nacimiento", "Fecha de nacimiento"], ["lugar_nacimiento", "Lugar de nacimiento"],
+  ["nacionalidad", "Nacionalidad"], ["pais_emisor", "País emisor"],
+  ["fecha_expedicion", "Fecha de expedición"], ["lugar_expedicion", "Lugar de expedición"],
+  ["fecha_vencimiento", "Fecha de vencimiento"],
+];
+const CI_LADO = 1600;   // la lectura necesita más detalle que las fotos de novedades
+let CI = null;
+const huespedNuevo = () => ({ archivos: { frente: null, reverso: null }, campos: {}, leido: false, leyendo: false, aviso: "" });
+function borrarCheckin() { CI = null; }
+const usaCheckin = () => !!CHECKIN_URL && usaModulo("checkin");
+
+async function llamarCheckin(datos) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw new Error("Tu sesión venció. Sal y vuelve a entrar.");
+  let res;
+  try {
+    // Como texto, para que el navegador no pida un permiso previo que Apps Script no contesta
+    res = await fetch(CHECKIN_URL, { method: "POST", body: JSON.stringify({ ...datos, token: session.access_token, hotel: S.hotel.id }) });
+  } catch { throw new Error("Sin señal: no se pudo enviar. Inténtalo de nuevo."); }
+  let r;
+  try { r = await res.json(); } catch { throw new Error("El check-in no respondió bien. Inténtalo de nuevo."); }
+  if (!r.ok) throw new Error(r.error || "No se pudo.");
+  return r;
+}
+
+async function fotoDocumento(archivo) {
+  const aB64Url = (blob) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = mal; r.readAsDataURL(blob); });
+  if (archivo.type === "application/pdf") {
+    if (archivo.size > 5 * 1024 * 1024) throw new Error("El PDF pesa más de 5 MB.");
+    return { mime: "application/pdf", base64: (await aB64Url(archivo)).split(",")[1], vista: "" };
+  }
+  let img;
+  try { img = await createImageBitmap(archivo, { imageOrientation: "from-image" }); } catch {
+    img = await new Promise((ok, mal) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => mal(new Error("No se pudo abrir esa foto. Prueba con otra."));
+      i.src = URL.createObjectURL(archivo);
+    });
+  }
+  const k = Math.min(1, CI_LADO / Math.max(img.width, img.height));
+  const lienzo = document.createElement("canvas");
+  lienzo.width = Math.round(img.width * k); lienzo.height = Math.round(img.height * k);
+  lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
+  img.close?.();
+  let url = lienzo.toDataURL("image/jpeg", 0.72);
+  if (url.length > 900000) url = lienzo.toDataURL("image/jpeg", 0.55);
+  return { mime: "image/jpeg", base64: url.split(",")[1], vista: url };
+}
+
+const MAY = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+function lineasHuesped(c) {
+  const sexo = MAY(c.sexo).charAt(0);
+  const tipo = sinTildes(c.tipo_documento);
+  const colombiano = tipo.startsWith("cedula de ciudadania") || tipo.startsWith("tarjeta de identidad");
+  const ciudad = colombiano ? (c.lugar_expedicion ? MAY(c.lugar_expedicion) + ", COLOMBIA" : "COLOMBIA") : MAY(c.pais_emisor || c.nacionalidad);
+  let wa = String(CI.whatsapp || "").replace(/[^\d+]/g, "");
+  if (/^3\d{9}$/.test(wa)) wa = "+57" + wa;
+  return [
+    ["HABITACIÓN", MAY(CI.habitacion)],
+    ["TÍTULO", sexo === "M" ? "SR." : sexo === "F" ? "SRA." : ""],
+    ["NOMBRES", MAY(c.nombres)],
+    ["PRIMER APELLIDO", MAY(c.primer_apellido)],
+    ["SEGUNDO APELLIDO", MAY(c.segundo_apellido)],
+    ["TIPO DE DOCUMENTO", MAY(c.tipo_documento)],
+    ["NÚMERO DE DOCUMENTO", MAY(c.numero_documento)],
+    ["FECHA DE EXPEDICIÓN", MAY(c.fecha_expedicion)],
+    ["LUGAR DE EXPEDICIÓN", MAY(c.lugar_expedicion)],
+    ["FECHA DE VENCIMIENTO", MAY(c.fecha_vencimiento)],
+    ["NACIONALIDAD", MAY(c.nacionalidad)],
+    ["FECHA DE NACIMIENTO", MAY(c.fecha_nacimiento)],
+    ["LUGAR DE NACIMIENTO", MAY(c.lugar_nacimiento)],
+    ["SEXO", sexo],
+    ["CIUDAD (DIRECCIÓN)", ciudad],
+    ["CORREO", String(CI.correo || "").trim().toLowerCase()],
+    ["WHATSAPP", wa],
+  ].filter((x) => x[1]);
+}
+const textoCheckin = () => CI.huespedes.map((h, i) => h.leido
+  ? `--- ${i ? "ACOMPAÑANTE " + i : "TITULAR"} ---\n` + lineasHuesped(h.campos).map((x) => x[0] + ": " + x[1]).join("\n") : "")
+  .filter(Boolean).join("\n\n");
+
+async function vCheckin() {
+  if (!CHECKIN_URL) throw new Error("El check-in todavía no está instalado.");
+  if (!usaCheckin()) throw new Error("El check-in es para Recepción y no está activo para ti en este hotel.");
+  if (!CI || CI.hotel !== S.hotel.id) CI = { hotel: S.hotel.id, habitacion: "", otra: false, correo: "", whatsapp: "", guardado: "", huespedes: [huespedNuevo()] };
+  const lista = HABITACIONES[S.hotel.id] ?? [];
+
+  const caja = (i, lado, rotulo, h) => {
+    const a = h.archivos[lado];
+    return `<label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${rotulo}</span>`}
+      <input class="oculto" type="file" accept="image/*,application/pdf" data-foto="${i}" data-lado="${lado}"></label>`;
+  };
+  const huesped = (h, i) => `<div class="tarjeta">
+    <div class="titulo">${i ? "Acompañante " + i : "Titular"}${i ? ` <button class="btn sec chico" type="button" data-quitar="${i}" style="float:right">Quitar</button>` : ""}</div>
+    <div class="fotos">${caja(i, "frente", "Frente", h)}${caja(i, "reverso", "Reverso (si tiene)", h)}</div>
+    <button class="btn ancho" type="button" data-leer="${i}" ${h.archivos.frente && !h.leyendo ? "" : "disabled"}>${h.leyendo ? "Leyendo y guardando…" : h.leido ? "Volver a leer" : "Leer documento"}</button>
+    ${h.aviso ? `<p class="ci-aviso">${esc(h.aviso)}</p>` : ""}
+    ${h.campos.dudas?.length ? `<p class="ci-aviso">Revisa o completa: ${esc(h.campos.dudas.join(", "))}.</p>` : ""}
+    ${h.leido ? `<div class="ci-campos">${CAMPOS_CI.map(([k, t]) => `<div class="${["nombres", "tipo_documento"].includes(k) ? "ancho" : ""}">
+      <label for="ci-${i}-${k}">${t}</label><input id="ci-${i}-${k}" type="text" data-h="${i}" data-c="${k}" class="${h.campos[k] ? "" : "ci-vacio"}" value="${esc(h.campos[k] ?? "")}" autocomplete="off"></div>`).join("")}</div>` : ""}
+  </div>`;
+
+  const pintar = () => {
+    raiz.innerHTML = `<h1>Check-in</h1>
+      <p class="meta">Las fotos y los datos se guardan en el Drive de recepción de ${esc(S.hotel.nombre)}, no en la bitácora.</p>
+      <label for="ci-hab">Habitación</label>
+      <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
+        <option value="__otra" ${CI.otra ? "selected" : ""}>Otra…</option></select>
+      ${CI.otra ? `<input id="ci-otra" type="text" placeholder="Escribe la habitación" maxlength="30" autocapitalize="characters" value="${esc(CI.habitacion)}" style="margin-top:8px">` : ""}
+      <div id="ci-huespedes">${CI.huespedes.map(huesped).join("")}</div>
+      <button class="btn sec ancho" type="button" id="ci-agregar">+ Agregar acompañante</button>
+      <div class="tarjeta"><div class="titulo">Contacto del titular <span class="ayuda">(opcional)</span></div>
+        <label for="ci-correo">Correo</label><input id="ci-correo" type="email" inputmode="email" autocomplete="off" placeholder="correo@ejemplo.com" value="${esc(CI.correo)}">
+        <label for="ci-wa">WhatsApp</label><input id="ci-wa" type="text" inputmode="tel" autocomplete="off" placeholder="+57 300 000 0000" value="${esc(CI.whatsapp)}"></div>
+      <div class="tarjeta"><div class="titulo">Datos para NewHotel</div><div id="ci-copias"></div>
+        <div class="acciones"><button class="btn sec" type="button" id="ci-copiar-todo">Copiar todo</button>
+        <button class="btn" type="button" id="ci-guardar" style="flex:1">Guardar en Drive</button></div>
+        <p class="meta" id="ci-guardado">${esc(CI.guardado)}</p></div>
+      <div class="acciones"><button class="btn sec ancho" type="button" id="ci-nuevo">Nuevo check-in</button></div>`;
+    pintarCopias();
+  };
+  const pintarCopias = () => {
+    const html = CI.huespedes.map((h, i) => h.leido ? `<p class="ci-quien">${i ? "Acompañante " + i : "Titular"}</p>` + lineasHuesped(h.campos)
+      .map(([k, v]) => `<div class="ci-fila"><span><b>${esc(k)}</b>${esc(v)}</span><button class="btn sec chico" type="button" data-copiar="${esc(v)}">Copiar</button></div>`).join("") : "").join("");
+    raiz.querySelector("#ci-copias").innerHTML = html || `<p class="meta">Toma la foto del documento y toca “Leer documento”.</p>`;
+  };
+  const copiar = async (t) => {
+    try { await navigator.clipboard.writeText(t); aviso("Copiado."); } catch { aviso("No se pudo copiar. Mantén presionado el texto para copiarlo.", true); }
+  };
+
+  async function leer(i) {
+    const h = CI.huespedes[i];
+    if (!CI.habitacion) return aviso("Primero elige la habitación.", true);
+    const archivos = ["frente", "reverso"].filter((l) => h.archivos[l]).map((l) => ({ lado: l, mime: h.archivos[l].mime, base64: h.archivos[l].base64 }));
+    h.leyendo = true; h.aviso = ""; pintar();
+    try {
+      const r = await llamarCheckin({ accion: "leer", habitacion: CI.habitacion, numeroHuesped: i + 1, archivos });
+      h.leido = true; h.aviso = r.aviso || "";
+      if (r.campos) h.campos = r.campos;
+    } catch (err) { h.aviso = err.message; }
+    h.leyendo = false;
+    if (CI && rutaActual() === "checkin") pintar();
+  }
+
+  app.innerHTML = `<div id="ci"></div>`;
+  const raiz = app.querySelector("#ci");
+  pintar();
+  raiz.addEventListener("change", async (e) => {
+    const t = e.target;
+    if (t.id === "ci-hab") {
+      CI.otra = t.value === "__otra"; CI.habitacion = CI.otra ? "" : t.value; pintar();
+      if (CI.otra) raiz.querySelector("#ci-otra")?.focus();
+    } else if (t.dataset.foto !== undefined) {
+      const f = t.files?.[0]; if (!f) return;
+      try { CI.huespedes[+t.dataset.foto].archivos[t.dataset.lado] = await fotoDocumento(f); pintar(); }
+      catch (err) { aviso(err.message, true); }
+    }
+  });
+  raiz.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.dataset.h !== undefined) { CI.huespedes[+t.dataset.h].campos[t.dataset.c] = t.value; t.classList.toggle("ci-vacio", !t.value); }
+    else if (t.id === "ci-otra") CI.habitacion = MAY(t.value);
+    else if (t.id === "ci-correo") CI.correo = t.value;
+    else if (t.id === "ci-wa") CI.whatsapp = t.value;
+    else return;
+    pintarCopias();
+  });
+  raiz.addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b || !CI) return;
+    if (b.dataset.leer !== undefined) leer(+b.dataset.leer);
+    else if (b.dataset.quitar !== undefined) { CI.huespedes.splice(+b.dataset.quitar, 1); pintar(); }
+    else if (b.dataset.copiar !== undefined) copiar(b.dataset.copiar);
+    else if (b.id === "ci-agregar") { CI.huespedes.push(huespedNuevo()); pintar(); }
+    else if (b.id === "ci-copiar-todo") { const t = textoCheckin(); t ? copiar(t) : aviso("Todavía no hay datos.", true); }
+    else if (b.id === "ci-guardar") {
+      const texto = textoCheckin();
+      if (!texto) return aviso("Todavía no hay datos.", true);
+      const c = CI.huespedes[0].campos;
+      b.disabled = true; b.textContent = "Guardando…";
+      try {
+        const r = await llamarCheckin({ accion: "guardar", habitacion: CI.habitacion, titular: MAY([c.primer_apellido, c.nombres].join(" ")), texto });
+        CI.guardado = "Guardado en Drive: " + r.nombre;
+        aviso("Guardado en Drive.");
+      } catch (err) { aviso(err.message, true); }
+      if (CI && rutaActual() === "checkin") pintar();
+    } else if (b.id === "ci-nuevo") {
+      if (textoCheckin() && !CI.guardado && !(await confirmar("¿Empezar otro check-in? Los datos de esta pantalla no se han guardado en Drive y se borran.", { boton: "Empezar otro" }))) return;
+      CI = null; vCheckin();
+    }
+  });
+}
+
 
 // ===== Arranque =====
 async function arrancar() {
