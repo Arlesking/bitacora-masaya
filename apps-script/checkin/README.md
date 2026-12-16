@@ -12,8 +12,7 @@ el módulo Check-in activo en ese hotel. Ya no hay PIN aparte.
    escribir en ellas). Nuevo proyecto → nómbralo "Check-in bitácora".
 2. Copia los cuatro archivos: `Codigo.gs`, `Lector.gs`, `Config.gs` y `appsscript.json`
    (este último: Configuración del proyecto → "Mostrar el archivo de manifiesto").
-3. En `Config.gs` cambia cada `PEGAR_ID_CARPETA_...` por el id de la carpeta (lo que va después de
-   `/folders/` en la dirección de la carpeta). Para el Hotel de pruebas usa una carpeta de prueba.
+3. `Config.gs` ya trae los ids de las dos carpetas de recepción y de la carpeta de pruebas (cuenta fom). Solo cámbialos si se mueven las carpetas.
 4. Ejecuta `probarCarpetas` una vez: Google pide permisos; acéptalos. El registro debe mostrar la carpeta de hoy de cada hotel.
 5. Implementar → Nueva implementación → Aplicación web. Ejecutar como: **yo**. Quién tiene acceso: **cualquier usuario**.
 6. Copia la dirección que termina en `/exec` y pégala en `js/config.js` de la bitácora, en `CHECKIN_URL`.

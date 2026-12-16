@@ -18,19 +18,19 @@ var CONFIG = {
     // Cayena by Masaya — carpeta "DOCUMENTOS HUESPEDES CAYENA"
     '4d333173-5315-4bf2-9a08-e9e087cbf12e': {
       nombre: 'Cayena',
-      carpetaRaizId: 'PEGAR_ID_CARPETA_CAYENA',
+      carpetaRaizId: '1nonetE99s9jM8ntCN5jUe3u79aUbp-Ap',
       mesesEnIngles: false     // sus meses se llaman "Diciembre", "Noviembre"...
     },
     // Masaya Tayrona & Beach Club — carpeta "DOCU-HUESPEDES TAYRONA"
     '713308e4-0bb2-43f8-95b3-458bb7d9549c': {
       nombre: 'Tayrona',
-      carpetaRaizId: 'PEGAR_ID_CARPETA_TAYRONA',
+      carpetaRaizId: '1ZSIXDlm3ZR8VyR-la3UTV_tTN3i02aHz',
       mesesEnIngles: true      // sus meses se llaman "December", "November"...
     },
-    // Hotel de pruebas — una carpeta cualquiera para probar sin tocar las de recepción
+    // Hotel de pruebas — carpeta "Check-in bitácora - PRUEBAS" en el Drive de la cuenta fom
     '01bbf191-4096-458e-b174-3c7ab07e0c9a': {
       nombre: 'Pruebas',
-      carpetaRaizId: 'PEGAR_ID_CARPETA_PRUEBAS',
+      carpetaRaizId: '1D5EPNAe6SzFdCtU3SqAcOMermMbNfDkX',
       mesesEnIngles: false
     }
   },
