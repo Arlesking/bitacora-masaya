@@ -577,6 +577,7 @@ async function enrutar() {
     || (a.dataset.ruta === "nueva-novedad" && nombre === "nueva-tarea")
     || (a.dataset.ruta === "mas" && ["checkin", "checklist", "admin", "log", "equipos", "equipo", "equipo-nuevo", "equipo-editar", "etiquetas", "mantenimiento", "reportar"].includes(nombre))));
   medirPantalla(nombre);
+  document.body.classList.remove("modo-huesped");
   if (S.hotel && nombre !== "inicio") refrescarInsignias();
   app.innerHTML = `<p class="cargando">Cargando…</p>`;
   try {
@@ -3082,10 +3083,12 @@ async function revisarInactividad() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarInactividad(); });
 setInterval(revisarInactividad, 20000);
 // ===== Check-in (fotos del documento del huésped) =====
-// La pantalla vive aquí, pero las fotos y los datos del huésped NO se guardan en la bitácora:
-// se mandan a un Apps Script (apps-script/checkin) que los guarda en la carpeta de Drive de la
-// recepción del hotel, lee el documento con el OCR gratis de Drive y devuelve los campos.
-// Lo escrito solo vive en la memoria de esta pestaña: se borra al salir, al bloquearse o con "Nuevo check-in".
+// En el celular: fotos del documento, lectura automática, el huésped escribe su correo y WhatsApp
+// ("Pasar al huésped") y se envía. En el PC: "Por pasar a NH" con botones Copiar y "Ya está en NH".
+// Las fotos van por un Apps Script (apps-script/checkin) a la carpeta de Drive de la recepción, que
+// también lee el documento con el OCR gratis de Drive y guarda un .txt. En la bitácora (tabla checkins)
+// quedan solo los datos para copiar, y se borran solos: 1 día después de "Ya está en NH" o a los 3 días.
+// Lo que se escribe en el celular solo vive en la memoria de esta pestaña hasta que se envía.
 const HABITACIONES = (() => {
   const serie = (pre, desde, hasta, saltar = []) => Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i)
     .filter((n) => !saltar.includes(n)).map((n) => pre + n);
@@ -3099,6 +3102,8 @@ const HABITACIONES = (() => {
     "01bbf191-4096-458e-b174-3c7ab07e0c9a": cayena,     // Hotel de pruebas
   };
 })();
+// Lo que acepta el huésped en su pantalla. PENDIENTE: confirmar el texto con Masaya.
+const CI_AUTORIZACION = "Autorizo a Masaya a usar mis datos para el registro de mi estadía y para contactarme sobre ella.";
 const CAMPOS_CI = [
   ["nombres", "Nombres"], ["primer_apellido", "Primer apellido"], ["segundo_apellido", "Segundo apellido"],
   ["tipo_documento", "Tipo de documento"], ["numero_documento", "Número de documento"],
@@ -3109,8 +3114,11 @@ const CAMPOS_CI = [
 ];
 const CI_LADO = 1600;   // la lectura necesita más detalle que las fotos de novedades
 let CI = null;
+let ciLista = null;     // lo último que llegó de "Por pasar a NH"
 const huespedNuevo = () => ({ archivos: { frente: null, reverso: null }, campos: {}, leido: false, leyendo: false, aviso: "" });
-function borrarCheckin() { CI = null; }
+const checkinNuevo = (pestana) => ({ hotel: S.hotel.id, pestana, habitacion: "", otra: false, correo: "", whatsapp: "", autoriza: false,
+  huesped: false, enviando: false, huespedes: [huespedNuevo()] });
+function borrarCheckin() { CI = null; ciLista = null; document.body.classList.remove("modo-huesped"); }
 const usaCheckin = () => !!CHECKIN_URL && usaModulo("checkin");
 
 async function llamarCheckin(datos) {
@@ -3120,7 +3128,7 @@ async function llamarCheckin(datos) {
   try {
     // Como texto, para que el navegador no pida un permiso previo que Apps Script no contesta
     res = await fetch(CHECKIN_URL, { method: "POST", body: JSON.stringify({ ...datos, token: session.access_token, hotel: S.hotel.id }) });
-  } catch { throw new Error("Sin señal: no se pudo enviar. Inténtalo de nuevo."); }
+  } catch { throw new Error("Sin señal: no se pudo conectar. Inténtalo de nuevo."); }
   let r;
   try { r = await res.json(); } catch { throw new Error("El check-in no respondió bien. Inténtalo de nuevo."); }
   if (!r.ok) throw new Error(r.error || "No se pudo.");
@@ -3153,12 +3161,13 @@ async function fotoDocumento(archivo) {
 }
 
 const MAY = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toUpperCase();
-function lineasHuesped(c) {
+// Los datos de un huésped en el orden en que se pasan a NewHotel. El contacto va solo con el titular.
+function lineasHuesped(c, titular) {
   const sexo = MAY(c.sexo).charAt(0);
   const tipo = sinTildes(c.tipo_documento);
   const colombiano = tipo.startsWith("cedula de ciudadania") || tipo.startsWith("tarjeta de identidad");
   const ciudad = colombiano ? (c.lugar_expedicion ? MAY(c.lugar_expedicion) + ", COLOMBIA" : "COLOMBIA") : MAY(c.pais_emisor || c.nacionalidad);
-  let wa = String(CI.whatsapp || "").replace(/[^\d+]/g, "");
+  let wa = titular ? String(CI.whatsapp || "").replace(/[^\d+]/g, "") : "";
   if (/^3\d{9}$/.test(wa)) wa = "+57" + wa;
   return [
     ["HABITACIÓN", MAY(CI.habitacion)],
@@ -3176,20 +3185,30 @@ function lineasHuesped(c) {
     ["LUGAR DE NACIMIENTO", MAY(c.lugar_nacimiento)],
     ["SEXO", sexo],
     ["CIUDAD (DIRECCIÓN)", ciudad],
-    ["CORREO", String(CI.correo || "").trim().toLowerCase()],
+    ["CORREO", titular ? String(CI.correo || "").trim().toLowerCase() : ""],
     ["WHATSAPP", wa],
+    ["AUTORIZA DATOS", titular && CI.autoriza ? "SÍ" : ""],
   ].filter((x) => x[1]);
 }
-const textoCheckin = () => CI.huespedes.map((h, i) => h.leido
-  ? `--- ${i ? "ACOMPAÑANTE " + i : "TITULAR"} ---\n` + lineasHuesped(h.campos).map((x) => x[0] + ": " + x[1]).join("\n") : "")
-  .filter(Boolean).join("\n\n");
 
 async function vCheckin() {
   if (!CHECKIN_URL) throw new Error("El check-in todavía no está instalado.");
   if (!usaCheckin()) throw new Error("El check-in es para Recepción y no está activo para ti en este hotel.");
-  if (!CI || CI.hotel !== S.hotel.id) CI = { hotel: S.hotel.id, habitacion: "", otra: false, correo: "", whatsapp: "", guardado: "", huespedes: [huespedNuevo()] };
+  // En el PC se abre en la lista para copiar; en el celular, en tomar el documento
+  if (!CI || CI.hotel !== S.hotel.id) CI = checkinNuevo(matchMedia("(min-width: 800px)").matches ? "nh" : "tomar");
+  if (!ciLista || ciLista.hotel !== S.hotel.id) ciLista = { hotel: S.hotel.id, checkins: null, error: "", cargando: false };
+  document.body.classList.toggle("modo-huesped", CI.huesped);
   const lista = HABITACIONES[S.hotel.id] ?? [];
+  app.innerHTML = `<div id="ci"></div>`;
+  const raiz = app.querySelector("#ci");
+  const ahi = () => CI && rutaActual() === "checkin" && raiz.isConnected;
 
+  const fila = ([k, v]) => `<div class="ci-fila"><span><b>${esc(k)}</b>${esc(v)}</span><button class="btn sec chico" type="button" data-copiar="${esc(v)}">Copiar</button></div>`;
+  const pestanas = () => `<div class="ci-pestanas" role="tablist">
+    <button type="button" role="tab" data-pestana="tomar" aria-selected="${CI.pestana === "tomar"}">Tomar documento</button>
+    <button type="button" role="tab" data-pestana="nh" aria-selected="${CI.pestana === "nh"}">Por pasar a NH${ciLista.checkins ? ` (${ciLista.checkins.filter((c) => !c.enNH).length})` : ""}</button></div>`;
+
+  // ----- Celular: tomar el documento -----
   const caja = (i, lado, rotulo, h) => {
     const a = h.archivos[lado];
     return `<label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${rotulo}</span>`}
@@ -3204,35 +3223,77 @@ async function vCheckin() {
     ${h.leido ? `<div class="ci-campos">${CAMPOS_CI.map(([k, t]) => `<div class="${["nombres", "tipo_documento"].includes(k) ? "ancho" : ""}">
       <label for="ci-${i}-${k}">${t}</label><input id="ci-${i}-${k}" type="text" data-h="${i}" data-c="${k}" class="${h.campos[k] ? "" : "ci-vacio"}" value="${esc(h.campos[k] ?? "")}" autocomplete="off"></div>`).join("")}</div>` : ""}
   </div>`;
-
-  const pintar = () => {
-    raiz.innerHTML = `<h1>Check-in</h1>
-      <p class="meta">Las fotos y los datos se guardan en el Drive de recepción de ${esc(S.hotel.nombre)}, no en la bitácora.</p>
+  const tomar = () => {
+    const listos = CI.huespedes.some((h) => h.leido);
+    const contacto = CI.correo || CI.whatsapp
+      ? `<p>${esc(CI.correo || "Sin correo")} · ${esc(CI.whatsapp || "Sin WhatsApp")}${CI.autoriza ? " · Autorizó datos" : ""}</p>`
+      : `<p class="meta">Pásale el celular al huésped para que escriba su correo y WhatsApp. No verá los datos del documento.</p>`;
+    return `<p class="meta">Las fotos y los datos se guardan en el Drive de recepción de ${esc(S.hotel.nombre)}, no en la bitácora.</p>
       <label for="ci-hab">Habitación</label>
       <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
         <option value="__otra" ${CI.otra ? "selected" : ""}>Otra…</option></select>
       ${CI.otra ? `<input id="ci-otra" type="text" placeholder="Escribe la habitación" maxlength="30" autocapitalize="characters" value="${esc(CI.habitacion)}" style="margin-top:8px">` : ""}
       <div id="ci-huespedes">${CI.huespedes.map(huesped).join("")}</div>
       <button class="btn sec ancho" type="button" id="ci-agregar">+ Agregar acompañante</button>
-      <div class="tarjeta"><div class="titulo">Contacto del titular <span class="ayuda">(opcional)</span></div>
-        <label for="ci-correo">Correo</label><input id="ci-correo" type="email" inputmode="email" autocomplete="off" placeholder="correo@ejemplo.com" value="${esc(CI.correo)}">
-        <label for="ci-wa">WhatsApp</label><input id="ci-wa" type="text" inputmode="tel" autocomplete="off" placeholder="+57 300 000 0000" value="${esc(CI.whatsapp)}"></div>
-      <div class="tarjeta"><div class="titulo">Datos para NewHotel</div><div id="ci-copias"></div>
-        <div class="acciones"><button class="btn sec" type="button" id="ci-copiar-todo">Copiar todo</button>
-        <button class="btn" type="button" id="ci-guardar" style="flex:1">Guardar en Drive</button></div>
-        <p class="meta" id="ci-guardado">${esc(CI.guardado)}</p></div>
-      <div class="acciones"><button class="btn sec ancho" type="button" id="ci-nuevo">Nuevo check-in</button></div>`;
-    pintarCopias();
+      <div class="tarjeta"><div class="titulo">Contacto del titular</div>${contacto}
+        <button class="btn sec ancho" type="button" id="ci-pasar">${CI.correo || CI.whatsapp ? "Volver a pasar al huésped" : "Pasar al huésped"}</button></div>
+      <button class="btn ancho" type="button" id="ci-enviar" ${listos && !CI.enviando ? "" : "disabled"}>${CI.enviando ? "Enviando…" : "Enviar al PC de recepción"}</button>
+      <p class="ayuda" style="text-align:center">Aparece en el PC en “Por pasar a NH”, listo para copiar.</p>
+      <div class="acciones"><button class="btn sec ancho" type="button" id="ci-nuevo">Empezar de nuevo</button></div>`;
   };
-  const pintarCopias = () => {
-    const html = CI.huespedes.map((h, i) => h.leido ? `<p class="ci-quien">${i ? "Acompañante " + i : "Titular"}</p>` + lineasHuesped(h.campos)
-      .map(([k, v]) => `<div class="ci-fila"><span><b>${esc(k)}</b>${esc(v)}</span><button class="btn sec chico" type="button" data-copiar="${esc(v)}">Copiar</button></div>`).join("") : "").join("");
-    raiz.querySelector("#ci-copias").innerHTML = html || `<p class="meta">Toma la foto del documento y toca “Leer documento”.</p>`;
+
+  // ----- Celular en manos del huésped: solo su contacto -----
+  const modoHuesped = () => `<div class="ci-huesped">
+      <h1>Bienvenido a ${esc(S.hotel.nombre)}</h1>
+      <p>Escribe tus datos de contacto, por favor.</p>
+      <label for="ci-correo">Correo electrónico</label>
+      <input id="ci-correo" type="email" inputmode="email" autocomplete="off" autocapitalize="off" placeholder="correo@ejemplo.com" value="${esc(CI.correo)}">
+      <label for="ci-wa">WhatsApp</label>
+      <input id="ci-wa" type="text" inputmode="tel" autocomplete="off" placeholder="+57 300 000 0000" value="${esc(CI.whatsapp)}">
+      <label class="check"><input type="checkbox" id="ci-autoriza" ${CI.autoriza ? "checked" : ""}> ${esc(CI_AUTORIZACION)}</label>
+      <button class="btn ancho" type="button" id="ci-listo">Listo, devolver a recepción</button>
+    </div>`;
+
+  // ----- PC: por pasar a NH -----
+  const tarjetaNH = (c) => `<div class="tarjeta ${c.enNH ? "ci-hecho" : ""}">
+      <div class="titulo">${esc(c.habitacion)} · ${esc(c.titular)}</div>
+      <p class="meta">${esc(haceTexto(c.creado))} · por ${esc(c.por)}${c.enNH ? ` · En NH por ${esc(c.enNH.por)}` : ""}</p>
+      ${c.enNH ? "" : c.huespedes.map((h) => `<p class="ci-quien">${esc(h.titulo)}</p>${h.lineas.map(fila).join("")}`).join("")}
+      <div class="acciones">${c.enNH
+        ? `<button class="btn sec chico" type="button" data-marcar="${esc(c.id)}" data-listo="0">Deshacer</button>`
+        : `<button class="btn sec" type="button" data-copiar-todo="${esc(c.id)}">Copiar todo</button>
+           <button class="btn" type="button" data-marcar="${esc(c.id)}" data-listo="1" style="flex:1">Ya está en NH</button>`}</div></div>`;
+  const porPasar = () => {
+    const l = ciLista.checkins;
+    const pend = (l ?? []).filter((c) => !c.enNH), hechos = (l ?? []).filter((c) => c.enNH);
+    return `<div class="acciones" style="margin-top:0"><button class="btn sec chico" type="button" id="ci-actualizar" ${ciLista.cargando ? "disabled" : ""}>${ciLista.cargando ? "Actualizando…" : "Actualizar"}</button></div>
+      ${ciLista.error ? `<p class="ci-aviso">${esc(ciLista.error)}</p>` : ""}
+      ${!l ? `<p class="cargando">Cargando…</p>` : pend.length ? pend.map(tarjetaNH).join("") : `<p class="vacio">No hay check-ins por pasar a NH. Se actualiza sola cada 20 segundos.</p>`}
+      ${hechos.length ? `<details class="ci-pasados"><summary>Ya pasados a NH (${hechos.length})</summary>${hechos.map(tarjetaNH).join("")}</details>` : ""}`;
+  };
+
+  const pintar = () => {
+    document.body.classList.toggle("modo-huesped", CI.huesped);
+    raiz.innerHTML = CI.huesped ? modoHuesped() : `<h1>Check-in</h1>${pestanas()}${CI.pestana === "nh" ? porPasar() : tomar()}`;
   };
   const copiar = async (t) => {
     try { await navigator.clipboard.writeText(t); aviso("Copiado."); } catch { aviso("No se pudo copiar. Mantén presionado el texto para copiarlo.", true); }
   };
-
+  async function cargarLista() {
+    if (ciLista.cargando) return;
+    ciLista.cargando = true; if (ahi() && CI.pestana === "nh" && !CI.huesped) pintar();
+    try {
+      const filas = await q(sb.from("checkins").select("*, por:perfiles!checkins_creado_por_fkey(nombre), nh:perfiles!checkins_en_nh_por_fkey(nombre)")
+        .eq("hotel_id", S.hotel.id).order("creado_en", { ascending: false }));
+      ciLista.checkins = filas.map((c) => ({ id: c.id, habitacion: c.habitacion, titular: c.titular, creado: c.creado_en, por: c.por?.nombre ?? "—",
+        huespedes: c.huespedes, enNH: c.en_nh_en ? { por: c.nh?.nombre ?? "—", cuando: c.en_nh_en } : null }));
+      ciLista.error = "";
+    }
+    catch (err) { ciLista.error = err.message; }
+    ciLista.cargando = false;
+    // No repinta si la persona está escribiendo o leyendo un documento en la otra pestaña
+    if (ahi() && !CI.huesped && (CI.pestana === "nh" || !raiz.contains(document.activeElement))) pintar();
+  }
   async function leer(i) {
     const h = CI.huespedes[i];
     if (!CI.habitacion) return aviso("Primero elige la habitación.", true);
@@ -3244,18 +3305,20 @@ async function vCheckin() {
       if (r.campos) h.campos = r.campos;
     } catch (err) { h.aviso = err.message; }
     h.leyendo = false;
-    if (CI && rutaActual() === "checkin") pintar();
+    if (ahi() && !CI.huesped) pintar();
   }
 
-  app.innerHTML = `<div id="ci"></div>`;
-  const raiz = app.querySelector("#ci");
   pintar();
+  cargarLista();
+  const reloj = setInterval(() => { if (!ahi()) clearInterval(reloj); else if (CI.pestana === "nh" && !CI.huesped) cargarLista(); }, 20000);
+
   raiz.addEventListener("change", async (e) => {
     const t = e.target;
     if (t.id === "ci-hab") {
       CI.otra = t.value === "__otra"; CI.habitacion = CI.otra ? "" : t.value; pintar();
       if (CI.otra) raiz.querySelector("#ci-otra")?.focus();
-    } else if (t.dataset.foto !== undefined) {
+    } else if (t.id === "ci-autoriza") CI.autoriza = t.checked;
+    else if (t.dataset.foto !== undefined) {
       const f = t.files?.[0]; if (!f) return;
       try { CI.huespedes[+t.dataset.foto].archivos[t.dataset.lado] = await fotoDocumento(f); pintar(); }
       catch (err) { aviso(err.message, true); }
@@ -3267,34 +3330,49 @@ async function vCheckin() {
     else if (t.id === "ci-otra") CI.habitacion = MAY(t.value);
     else if (t.id === "ci-correo") CI.correo = t.value;
     else if (t.id === "ci-wa") CI.whatsapp = t.value;
-    else return;
-    pintarCopias();
   });
   raiz.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b || !CI) return;
-    if (b.dataset.leer !== undefined) leer(+b.dataset.leer);
+    if (b.dataset.pestana) { CI.pestana = b.dataset.pestana; pintar(); if (CI.pestana === "nh") cargarLista(); }
+    else if (b.dataset.leer !== undefined) leer(+b.dataset.leer);
     else if (b.dataset.quitar !== undefined) { CI.huespedes.splice(+b.dataset.quitar, 1); pintar(); }
     else if (b.dataset.copiar !== undefined) copiar(b.dataset.copiar);
-    else if (b.id === "ci-agregar") { CI.huespedes.push(huespedNuevo()); pintar(); }
-    else if (b.id === "ci-copiar-todo") { const t = textoCheckin(); t ? copiar(t) : aviso("Todavía no hay datos.", true); }
-    else if (b.id === "ci-guardar") {
-      const texto = textoCheckin();
-      if (!texto) return aviso("Todavía no hay datos.", true);
-      const c = CI.huespedes[0].campos;
-      b.disabled = true; b.textContent = "Guardando…";
+    else if (b.dataset.copiarTodo) {
+      const c = ciLista.checkins?.find((x) => x.id === b.dataset.copiarTodo);
+      if (c) copiar(c.huespedes.map((h) => `--- ${h.titulo} ---\n` + h.lineas.map((x) => x[0] + ": " + x[1]).join("\n")).join("\n\n"));
+    } else if (b.dataset.marcar) {
+      b.disabled = true;
       try {
-        const r = await llamarCheckin({ accion: "guardar", habitacion: CI.habitacion, titular: MAY([c.primer_apellido, c.nombres].join(" ")), texto });
-        CI.guardado = "Guardado en Drive: " + r.nombre;
-        aviso("Guardado en Drive.");
+        await q(sb.rpc("marcar_checkin", { p_id: b.dataset.marcar, p_listo: b.dataset.listo === "1" }));
+        const c = ciLista.checkins?.find((x) => x.id === b.dataset.marcar);
+        if (c) c.enNH = b.dataset.listo === "1" ? { por: S.perfil.nombre, cuando: new Date().toISOString() } : null;
       } catch (err) { aviso(err.message, true); }
-      if (CI && rutaActual() === "checkin") pintar();
+      if (ahi()) pintar();
+    } else if (b.id === "ci-actualizar") cargarLista();
+    else if (b.id === "ci-agregar") { CI.huespedes.push(huespedNuevo()); pintar(); }
+    else if (b.id === "ci-pasar") { CI.huesped = true; pintar(); window.scrollTo(0, 0); raiz.querySelector("#ci-correo")?.focus(); }
+    else if (b.id === "ci-listo") { CI.huesped = false; pintar(); window.scrollTo(0, 0); }
+    else if (b.id === "ci-enviar") {
+      const huespedes = CI.huespedes.map((h, i) => ({ h, i })).filter(({ h }) => h.leido)
+        .map(({ h, i }) => ({ titulo: i ? "ACOMPAÑANTE " + i : "TITULAR", lineas: lineasHuesped(h.campos, i === 0) }));
+      const c = CI.huespedes[0].campos;
+      CI.enviando = true; pintar();
+      try {
+        const datos = { habitacion: CI.habitacion, titular: MAY([c.primer_apellido, c.nombres].join(" ")).slice(0, 80), huespedes };
+        await q(sb.from("checkins").insert({ hotel_id: S.hotel.id, ...datos }));
+        aviso("Enviado. Ya aparece en el PC en “Por pasar a NH”.");
+        // El .txt en Drive es el registro junto a las fotos; si falla, el PC igual ya tiene los datos
+        llamarCheckin({ accion: "guardar", ...datos }).catch(() => aviso("Enviado al PC, pero no se guardó el .txt en Drive.", true));
+        CI = checkinNuevo("tomar");
+        cargarLista();
+      } catch (err) { aviso(err.message, true); CI.enviando = false; }
+      if (ahi()) { pintar(); window.scrollTo(0, 0); }
     } else if (b.id === "ci-nuevo") {
-      if (textoCheckin() && !CI.guardado && !(await confirmar("¿Empezar otro check-in? Los datos de esta pantalla no se han guardado en Drive y se borran.", { boton: "Empezar otro" }))) return;
-      CI = null; vCheckin();
+      if (CI.huespedes.some((h) => h.leido) && !(await confirmar("¿Empezar de nuevo? Lo de esta pantalla no se ha enviado y se borra (las fotos ya quedaron en Drive).", { boton: "Empezar de nuevo" }))) return;
+      CI = checkinNuevo("tomar"); pintar(); window.scrollTo(0, 0);
     }
   });
 }
-
 
 // ===== Arranque =====
 async function arrancar() {

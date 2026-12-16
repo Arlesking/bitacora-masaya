@@ -462,3 +462,16 @@ main:has(.escribir-caja) { padding-bottom: 104px; }
 .ci-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--borde); }
 .ci-fila span { overflow-wrap: anywhere; }
 .ci-fila b { display: block; font-size: .72rem; color: var(--suave); font-weight: 600; }
+.ci-pestanas { display: flex; gap: 6px; margin: 4px 0 14px; background: #eef0f3; padding: 4px; border-radius: 12px; }
+.ci-pestanas button { flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 9px; font: inherit; font-weight: 600; color: var(--suave); cursor: pointer; min-height: 44px; }
+.ci-pestanas button[aria-selected=true] { background: var(--superficie); color: var(--marca); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.ci-hecho { opacity: .7; }
+.ci-pasados { margin-top: 16px; }
+.ci-pasados summary { cursor: pointer; color: var(--suave); padding: 8px 0; }
+body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
+.ci-huesped { padding-top: 12px; }
+.ci-huesped h1 { margin-bottom: 4px; }
+.ci-huesped input[type=email], .ci-huesped input[type=text] { font-size: 1.15rem; min-height: 52px; }
+.ci-huesped .check { align-items: flex-start; line-height: 1.35; }
+.ci-huesped .btn { margin-top: 20px; min-height: 52px; }
+@media (min-width: 800px) { #ci .ci-fila { max-width: 640px; } }

@@ -6,7 +6,8 @@
  *     (el mismo inicio de sesión de la bitácora; ya no hay PIN aparte).
  *  2. Guarda las fotos en la carpeta de la recepción: AÑO / MES / DÍA.
  *  3. Lee el documento GRATIS con el OCR de Google Drive (ver Lector.gs).
- *  4. Guarda un .txt con los datos finales en la misma carpeta.
+ *  4. Guarda un .txt con los datos finales en la misma carpeta, como registro junto a las fotos.
+ * Los datos para copiar a NewHotel viajan del celular al PC por la bitácora (tabla checkins, se borran solos).
  * En la bitácora (Supabase) no queda ningún dato ni foto del huésped.
  */
 
@@ -40,7 +41,7 @@ function doPost(e) {
     var hotel = obtenerHotel_(p.hotel);
     if (p.accion === 'probar') r = { nombre: usuario.nombre, hotel: hotel.nombre };
     else if (p.accion === 'leer') r = leerDocumento_(p, hotel);
-    else if (p.accion === 'guardar') r = guardarTexto_(p, hotel, usuario);
+    else if (p.accion === 'guardar') r = guardar_(p, hotel, usuario);
     else throw new Error('Acción no válida.');
     r.ok = true;
   } catch (err) {
@@ -98,7 +99,7 @@ function leerDocumento_(p, hotel) {
   if (!p.archivos || !p.archivos.length) throw new Error('No llegó ninguna foto.');
   if (p.archivos.length > 4) throw new Error('Máximo 4 archivos por huésped.');
 
-  var carpeta = carpetaDelDia_(hotel, new Date());
+  var carpeta = carpetaDelDia_(hotel, new Date(), true);
   var provisional = habitacion + ' - HUESPED ' + (Number(p.numeroHuesped) || 1);
 
   var blobs = [];
@@ -135,28 +136,30 @@ function leerDocumento_(p, hotel) {
 }
 
 /**
- * Guarda el texto final del check-in (todos los huéspedes de la habitación).
- * p = { habitacion, titular, texto }. Al final se anota quién lo registró.
+ * Guarda el .txt del check-in terminado junto a las fotos.
+ * p = { habitacion, titular, huespedes: [{ titulo, lineas: [[rótulo, valor], ...] }] }
  */
-function guardarTexto_(p, hotel, usuario) {
+function guardar_(p, hotel, usuario) {
   var habitacion = limpiarTexto_(p.habitacion, 30) || 'SIN HAB';
-  var texto = String(p.texto || '').slice(0, 20000);
-  if (!texto.trim()) throw new Error('No hay texto para guardar.');
-
+  var huespedes = (p.huespedes || []).slice(0, 12);
+  if (!huespedes.length) throw new Error('No hay datos para guardar.');
   var ahora = new Date();
-  var carpeta = carpetaDelDia_(hotel, ahora);
+  var carpeta = carpetaDelDia_(hotel, ahora, true);
   var hora = Utilities.formatDate(ahora, CONFIG.zonaHoraria, 'HHmm');
   var titular = limpiarTexto_(p.titular, 60) || 'HUESPED';
-  var nombreArchivo = habitacion + ' - ' + titular + ' - ' + hora + '.txt';
-  var pie = '\n\nREGISTRADO POR: ' + usuario.nombre + ' · ' + Utilities.formatDate(ahora, CONFIG.zonaHoraria, 'yyyy-MM-dd HH:mm');
-  carpeta.createFile(nombreArchivo, texto + pie, MimeType.PLAIN_TEXT);
-  return { nombre: nombreArchivo };
+  var texto = huespedes.map(function (h) {
+    return '--- ' + String(h.titulo || '').slice(0, 30) + ' ---\n' +
+      (h.lineas || []).slice(0, 30).map(function (x) { return String(x[0]).slice(0, 40) + ': ' + String(x[1]).slice(0, 200); }).join('\n');
+  }).join('\n\n') + '\n\nREGISTRADO POR: ' + usuario.nombre + ' · ' + Utilities.formatDate(ahora, CONFIG.zonaHoraria, 'yyyy-MM-dd HH:mm');
+  var nombre = habitacion + ' - ' + titular + ' - ' + hora + '.txt';
+  carpeta.createFile(nombre, texto, MimeType.PLAIN_TEXT);
+  return { nombre: nombre };
 }
 
 /* ---------------- Carpetas ---------------- */
 
 /** Busca (o crea si falta) la carpeta AÑO / MES / DÍA dentro de la raíz del hotel. */
-function carpetaDelDia_(hotel, fecha) {
+function carpetaDelDia_(hotel, fecha, crear) {
   var anio = Utilities.formatDate(fecha, CONFIG.zonaHoraria, 'yyyy');
   var mes = Number(Utilities.formatDate(fecha, CONFIG.zonaHoraria, 'M')) - 1;
   var dia = Number(Utilities.formatDate(fecha, CONFIG.zonaHoraria, 'd'));
@@ -169,21 +172,22 @@ function carpetaDelDia_(hotel, fecha) {
   }
 
   var raiz = DriveApp.getFolderById(hotel.carpetaRaizId);
-  var cAnio = buscarOCrear_(raiz, function (n) { return soloDigitos_(n) === anio; }, anio);
-  var cMes = buscarOCrear_(cAnio, function (n) { return coincideMes_(n, mes); }, (hotel.mesesEnIngles ? NOMBRE_MES_EN[mes] : NOMBRE_MES[mes]));
-  var cDia = buscarOCrear_(cMes, function (n) { return Number(soloDigitos_(n)) === dia && soloDigitos_(n) !== ''; }, String(dia));
+  var cAnio = buscarOCrear_(raiz, function (n) { return soloDigitos_(n) === anio; }, anio, crear);
+  var cMes = cAnio && buscarOCrear_(cAnio, function (n) { return coincideMes_(n, mes); }, (hotel.mesesEnIngles ? NOMBRE_MES_EN[mes] : NOMBRE_MES[mes]), crear);
+  var cDia = cMes && buscarOCrear_(cMes, function (n) { return Number(soloDigitos_(n)) === dia && soloDigitos_(n) !== ''; }, String(dia), crear);
+  if (!cDia) return null;   // solo pasa con crear = false
 
   cache.put(claveCache, cDia.getId(), 6 * 60 * 60);
   return cDia;
 }
 
-function buscarOCrear_(padre, coincide, nombreNuevo) {
+function buscarOCrear_(padre, coincide, nombreNuevo, crear) {
   var it = padre.getFolders();
   while (it.hasNext()) {
     var f = it.next();
     if (coincide(f.getName())) return f;
   }
-  return padre.createFolder(nombreNuevo);
+  return crear === false ? null : padre.createFolder(nombreNuevo);
 }
 
 function coincideMes_(nombre, indiceMes) {
@@ -219,7 +223,7 @@ function probarCarpetas() {
   Object.keys(CONFIG.hoteles).forEach(function (id) {
     var h = CONFIG.hoteles[id];
     if (h.carpetaRaizId.indexOf('PEGAR_') === 0) { Logger.log(h.nombre + ': falta el ID de la carpeta'); return; }
-    var c = carpetaDelDia_(h, new Date());
+    var c = carpetaDelDia_(h, new Date(), true);
     Logger.log(h.nombre + ' → ' + c.getName() + ' ' + c.getUrl());
   });
 }

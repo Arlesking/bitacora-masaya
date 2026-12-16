@@ -2,7 +2,8 @@
 
 La pantalla de check-in está dentro de la bitácora (Más → Check-in). Este Apps Script es lo que
 guarda las fotos y el .txt en la carpeta de Drive de cada recepción y lee el documento con el OCR
-gratis de Drive. La bitácora (Supabase) no guarda nada del huésped.
+gratis de Drive. En la bitácora quedan solo los datos para copiar a NewHotel, que pasan del celular
+al PC ("Por pasar a NH") y se borran solos (1 día después de marcarlos o a los 3 días).
 
 Quién puede usarlo lo decide la bitácora: el script pregunta, con la sesión de la persona, si tiene
 el módulo Check-in activo en ese hotel. Ya no hay PIN aparte.
