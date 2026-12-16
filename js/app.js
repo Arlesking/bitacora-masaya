@@ -900,7 +900,7 @@ function abrirMas() {
   if (!S.hotel) return;
   const it = (ruta, icono, texto) => `<a class="hoja-it" href="#/${ruta}" data-cerrar><svg viewBox="0 0 24 24" aria-hidden="true">${icono}</svg>${texto}</a>`;
   const d = dialogo(`<div class="hoja-asa" data-cerrar></div><nav aria-label="Más opciones">
-    ${usaCheckin() ? it("checkin", `<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M14 10h4M14 14h3"/>`, "Check-in") : ""}
+    ${usaCheckin() ? it("checkin", CI_ICONO, "Check-in") : ""}
     ${usaModulo("checklist") ? it("checklist", `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h3M14 14.5h3"/>`, "Checklist") : ""}
     ${S.modulos.length && veoEquipos() ? it("equipos", `<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1z"/>`, "Equipos") : ""}
     ${alMenos("lider") ? it("log", `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`, "Registro de actividad") : ""}
@@ -1195,6 +1195,7 @@ async function vInicio() {
   const pctFotos = S.espacioFotos ? Math.round(S.espacioFotos.bytes / LIMITE_FOTOS * 100) : 0;
   const equiposHtml = await lineaEquipos().catch(() => "");
   app.innerHTML = `<h1>Hola, ${esc(S.perfil.nombre.split(" ")[0])}</h1>
+    ${usaCheckin() ? `<a class="btn ancho ci-atajo" href="#/checkin"><svg viewBox="0 0 24 24" aria-hidden="true">${CI_ICONO}</svg>Check-in</a>` : ""}
     ${S.perfil.es_admin_global && pctFotos >= 80 ? `<a class="tarjeta franja-fotos" href="#/admin?ver=fotos">El espacio para fotos va en ${pctFotos} %. Toca para revisarlo.</a>` : ""}
     ${equiposHtml}
     ${pendientes.length ? `<h2>Por enviar (${pendientes.length})</h2>${pendientes.map((n) => tarjetaNovedad(n)).join("")}` : ""}
@@ -3112,6 +3113,8 @@ const CAMPOS_CI = [
   ["fecha_expedicion", "Fecha de expedición"], ["lugar_expedicion", "Lugar de expedición"],
   ["fecha_vencimiento", "Fecha de vencimiento"],
 ];
+const CI_ICONO = `<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M14 10h4M14 14h3"/>`;
+const CAMARA = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
 const CI_LADO = 1600;   // la lectura necesita más detalle que las fotos de novedades
 let CI = null;
 let ciLista = null;     // lo último que llegó de "Por pasar a NH"
@@ -3211,7 +3214,7 @@ async function vCheckin() {
   // ----- Celular: tomar el documento -----
   const caja = (i, lado, rotulo, h) => {
     const a = h.archivos[lado];
-    return `<label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${rotulo}</span>`}
+    return `<label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${CAMARA}${rotulo}</span>`}
       <input class="oculto" type="file" accept="image/*,application/pdf" data-foto="${i}" data-lado="${lado}"></label>`;
   };
   const huesped = (h, i) => `<div class="tarjeta">
@@ -3228,7 +3231,7 @@ async function vCheckin() {
     const contacto = CI.correo || CI.whatsapp
       ? `<p>${esc(CI.correo || "Sin correo")} · ${esc(CI.whatsapp || "Sin WhatsApp")}${CI.autoriza ? " · Autorizó datos" : ""}</p>`
       : `<p class="meta">Pásale el celular al huésped para que escriba su correo y WhatsApp. No verá los datos del documento.</p>`;
-    return `<p class="meta">Las fotos y los datos se guardan en el Drive de recepción de ${esc(S.hotel.nombre)}, no en la bitácora.</p>
+    return `<p class="meta">Las fotos quedan en el Drive de recepción de ${esc(S.hotel.nombre)}.</p>
       <label for="ci-hab">Habitación</label>
       <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
         <option value="__otra" ${CI.otra ? "selected" : ""}>Otra…</option></select>

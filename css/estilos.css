@@ -475,3 +475,7 @@ body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
 .ci-huesped .check { align-items: flex-start; line-height: 1.35; }
 .ci-huesped .btn { margin-top: 20px; min-height: 52px; }
 @media (min-width: 800px) { #ci .ci-fila { max-width: 640px; } }
+.ci-atajo { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 14px; text-decoration: none; }
+.ci-atajo svg, .ci-foto svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ci-foto span { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ci-foto svg { width: 30px; height: 30px; }
