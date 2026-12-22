@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Check-in Bitácora → NewHotel",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Pasa los datos de \"Por pasar a NH\" de la Bitácora a la ficha del huésped en NewHotel y sube el PDF del documento al Cardex. No guarda nada: recepción revisa y guarda.",
   "permissions": [
     "storage",

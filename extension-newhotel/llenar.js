@@ -212,25 +212,41 @@
     var inp = g && g.querySelector('input.input-phone');
     var pd = g && g.querySelector('p-dropdown');
     if (!inp || !pd) return false;
-    var dig = String(wa || '').replace(/\D/g, '');
+    var crudo = String(wa || '').trim();
+    var dig = crudo.replace(/\D/g, '');
     if (!dig) return false;
-    if (!/^\+/.test(String(wa).trim()) && /^3\d{9}$/.test(dig)) dig = '57' + dig;
+    // Arregla lo que recepción escriba (pedido de Andrew, 22/12/2026):
+    // "00" en vez de "+", el 0 de adelante y el indicativo que falta (se toma de la nacionalidad).
+    var conCodigo = /^\+/.test(crudo);
+    if (!conCodigo && /^00/.test(dig)) { dig = dig.slice(2); conCodigo = true; }
     (pd.querySelector('.ui-dropdown') || pd).click();
     var panel = await esperarA(function () { return panelAbierto('.ui-dropdown-panel, .p-dropdown-panel'); }, 2500);
     if (!panel) return false;
-    var opciones = Array.prototype.map.call(panel.querySelectorAll('li'), function (li) {
+    var todas = Array.prototype.map.call(panel.querySelectorAll('li'), function (li) {
       var m = li.textContent.trim().match(/\(\+(\d+)\)\s*$/);
       return m ? { li: li, cod: m[1], nombre: norm(li.textContent.replace(/\(.*$/, '')) } : null;
-    }).filter(function (o) { return o && dig.indexOf(o.cod) === 0; });
+    }).filter(Boolean);
+    var nac = aliasPais(nacionalidad);
+    if (!conCodigo) {
+      var suya = todas.find(function (o) { return nac.indexOf(o.nombre) >= 0; });
+      // Si ya empieza por el indicativo de su país y queda un número completo, se deja; si no, se le pone
+      if (suya && !(dig.indexOf(suya.cod) === 0 && dig.length - suya.cod.length >= 8)) dig = suya.cod + dig.replace(/^0+/, '');
+      // Sin nacionalidad conocida: 10 dígitos que empiezan por 3 son un celular colombiano
+      else if (!suya && /^3\d{9}$/.test(dig)) dig = '57' + dig;
+    }
+    var opciones = todas.filter(function (o) { return dig.indexOf(o.cod) === 0; });
     if (!opciones.length) { document.body.click(); await espera(150); return false; }
     var largo = Math.max.apply(null, opciones.map(function (o) { return o.cod.length; }));
     opciones = opciones.filter(function (o) { return o.cod.length === largo; });
-    var nac = aliasPais(nacionalidad), pref = INDICATIVO_PAIS[opciones[0].cod] || [];
+    var pref = INDICATIVO_PAIS[opciones[0].cod] || [];
     var elegida = opciones.find(function (o) { return nac.indexOf(o.nombre) >= 0; }) ||
                   opciones.find(function (o) { return pref.indexOf(o.nombre) >= 0; }) || opciones[0];
     elegida.li.click();
     await espera(300);
-    escribir(inp, dig.slice(elegida.cod.length));
+    var resto = dig.slice(elegida.cod.length);
+    // "+44 07700…": el 0 nacional sobra después del indicativo (Italia sí lo usa en fijos)
+    if (elegida.cod !== '39') resto = resto.replace(/^0+/, '');
+    escribir(inp, resto);
     await espera(200);
     return true;
   }
