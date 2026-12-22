@@ -3198,7 +3198,9 @@ function lineasHuesped(c, titular) {
   const sexo = MAY(c.sexo).charAt(0);
   const tipo = sinTildes(c.tipo_documento);
   const colombiano = tipo.startsWith("cedula de ciudadania") || tipo.startsWith("tarjeta de identidad");
-  const ciudad = colombiano ? (c.lugar_expedicion ? MAY(c.lugar_expedicion) + ", COLOMBIA" : "COLOMBIA") : MAY(c.pais_emisor || c.nacionalidad);
+  // Dirección en NewHotel (regla de Andrew, 22/12): colombiano → ciudad donde nació; extranjero → país del pasaporte.
+  const soloCiudad = (s) => MAY(String(s ?? "").split(/[(,\/]/)[0]);
+  const ciudad = colombiano ? (soloCiudad(c.lugar_nacimiento) || soloCiudad(c.lugar_expedicion) || "COLOMBIA") : MAY(c.pais_emisor || c.nacionalidad);
   let wa = titular ? String(CI.whatsapp || "").replace(/[^\d+]/g, "") : "";
   if (/^3\d{9}$/.test(wa)) wa = "+57" + wa;
   return [
@@ -3212,6 +3214,7 @@ function lineasHuesped(c, titular) {
     ["FECHA DE EXPEDICIÓN", MAY(c.fecha_expedicion)],
     ["LUGAR DE EXPEDICIÓN", MAY(c.lugar_expedicion)],
     ["FECHA DE VENCIMIENTO", MAY(c.fecha_vencimiento)],
+    ["PAÍS DEL DOCUMENTO", colombiano ? "" : MAY(c.pais_emisor)],
     ["NACIONALIDAD", MAY(c.nacionalidad)],
     ["FECHA DE NACIMIENTO", MAY(c.fecha_nacimiento)],
     ["LUGAR DE NACIMIENTO", MAY(c.lugar_nacimiento)],
