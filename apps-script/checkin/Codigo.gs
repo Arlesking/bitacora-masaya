@@ -43,6 +43,7 @@ function doPost(e) {
     else if (p.accion === 'leer') r = leerDocumento_(p, hotel);
     else if (p.accion === 'guardar') r = guardar_(p, hotel, usuario);
     else if (p.accion === 'foto') r = fotoParaNH_(p, hotel);
+    else if (p.accion === 'releer') r = releerGirado_(p, hotel);
     else throw new Error('Acción no válida.');
     r.ok = true;
   } catch (err) {
@@ -125,6 +126,7 @@ function leerDocumento_(p, hotel) {
     return resultado;
   }
 
+  resultado.puntaje = puntaje_(resultado.campos);
   // Renombra las fotos: primero la habitación y luego el huésped (pedido de Andrew, 22/12/2026):
   // "CY5 - JUAN PEREZ - frente.jpg". Cada huésped queda con sus propias fotos.
   var nombre = [resultado.campos.nombres, resultado.campos.primer_apellido].join(' ').trim().toUpperCase();
@@ -157,6 +159,60 @@ function guardar_(p, hotel, usuario) {
   var nombre = habitacion + ' - ' + titular + ' - ' + hora + '.txt';
   carpeta.createFile(nombre, texto, MimeType.PLAIN_TEXT);
   return { nombre: nombre };
+}
+
+/** Cuántos datos clave salieron (para saber si vale la pena probar la foto girada). */
+function puntaje_(c) {
+  if (!c) return 0;
+  return ['nombres', 'primer_apellido', 'numero_documento', 'fecha_nacimiento', 'sexo', 'nacionalidad']
+    .filter(function (k) { return c[k]; }).length;
+}
+
+/**
+ * La foto quedó de lado y casi no se leyó: la Bitácora manda la misma foto girada a la derecha y a la
+ * izquierda. Se leen las dos, se queda la que más datos da y, si mejora, reemplaza la foto guardada
+ * en Drive por la derecha (así queda bien también para el Cardex) y la renombra.
+ * p = { habitacion, fotos: [{ id, lado }], puntajeAntes, variantes: [{ giro, archivos: [{ lado, mime, base64 }] }] }
+ */
+function releerGirado_(p, hotel) {
+  var habitacion = limpiarTexto_(p.habitacion, 30) || 'SIN HAB';
+  var variantes = (p.variantes || []).slice(0, 3);
+  if (!variantes.length) throw new Error('No llegaron las fotos giradas.');
+  var planas = [], dueno = [];
+  variantes.forEach(function (v, i) {
+    (v.archivos || []).slice(0, 2).forEach(function (a) {
+      if (TIPOS_PERMITIDOS.indexOf(a.mime) === -1 || a.mime === 'application/pdf') return;
+      planas.push({ mime: a.mime, base64: a.base64 }); dueno.push(i);
+    });
+  });
+  var textos = ocrDrive_(planas);
+  var mejor = null;
+  variantes.forEach(function (v, i) {
+    var mios = textos.filter(function (_, k) { return dueno[k] === i; });
+    if (!mios.length) return;
+    var campos = interpretarDocumento_(mios);
+    var pts = puntaje_(campos);
+    if (!mejor || pts > mejor.puntaje) mejor = { giro: v.giro, campos: campos, puntaje: pts, archivos: v.archivos };
+  });
+  if (!mejor || mejor.puntaje <= (Number(p.puntajeAntes) || 0)) return { campos: null, giro: 0, puntaje: mejor ? mejor.puntaje : 0 };
+
+  // Reemplaza las fotos guardadas por las giradas y las renombra
+  var nombre = [mejor.campos.nombres, mejor.campos.primer_apellido].join(' ').trim().toUpperCase();
+  var token = ScriptApp.getOAuthToken();
+  (p.fotos || []).slice(0, 4).forEach(function (f) {
+    var a = (mejor.archivos || []).filter(function (x) { return x.lado === f.lado; })[0];
+    if (!a) return;
+    try {
+      var archivo = DriveApp.getFileById(String(f.id));
+      if (!dentroDe_(archivo, hotel.carpetaRaizId, 4)) return;
+      UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + archivo.getId() + '?uploadType=media', {
+        method: 'patch', contentType: a.mime, payload: Utilities.base64Decode(a.base64),
+        headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true
+      });
+      if (nombre) archivo.setName(habitacion + ' - ' + limpiarTexto_(nombre, 60) + ' - ' + f.lado + '.jpg');
+    } catch (e) { /* si no se puede reemplazar, queda la foto como estaba */ }
+  });
+  return { campos: mejor.campos, giro: mejor.giro, puntaje: mejor.puntaje };
 }
 
 /**
