@@ -334,11 +334,14 @@
       var direccion = col ? MAY(nac || limpiarCiudad(d.lugar_expedicion) || 'COLOMBIA') : paisDoc;
       marca('Dirección', texto(p, 'address1', direccion));
       // El país va antes que la ciudad: al cambiar el país NewHotel borra la ciudad.
-      marca('País de la dirección', await lista(p, 'country', paisDoc, aliasPais(paisDoc)));
+      var paisOk = await lista(p, 'country', paisDoc, aliasPais(paisDoc));
+      if (!paisOk) { await espera(600); paisOk = await lista(p, 'country', paisDoc, aliasPais(paisDoc)); }
+      marca('País de la dirección', paisOk);
       await espera(300);
       var opciones = (col ? [d.lugar_nacimiento, d.lugar_expedicion] : [d.lugar_nacimiento && { n: d.lugar_nacimiento, exacto: true }])
         .concat(CIUDAD_PAIS[norm(paisDoc)] || []).filter(Boolean);
-      marca('Ciudad y provincia', await ciudad(p, opciones));
+      // Sin el país correcto no se busca ciudad: saldría una de otro país.
+      marca('Ciudad y provincia', paisOk && await ciudad(p, opciones));
       // Copiar Personal → Fiscal (botón debajo de Ciudad)
       var copiar = uno(p, '.copy-address button');
       if (copiar) { copiar.click(); await espera(600); }

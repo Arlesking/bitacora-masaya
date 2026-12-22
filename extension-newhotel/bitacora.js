@@ -15,7 +15,7 @@
     'LUGAR DE EXPEDICION': 'lugar_expedicion', 'FECHA DE VENCIMIENTO': 'fecha_vencimiento',
     'NACIONALIDAD': 'nacionalidad', 'FECHA DE NACIMIENTO': 'fecha_nacimiento',
     'LUGAR DE NACIMIENTO': 'lugar_nacimiento', 'SEXO': 'sexo', 'CIUDAD (DIRECCION)': 'direccion',
-    'CORREO': 'correo', 'WHATSAPP': 'whatsapp'
+    'CORREO': 'correo', 'WHATSAPP': 'whatsapp', 'PAIS DEL DOCUMENTO': 'pais_emisor'
   };
   var sinTildes = function (s) { return String(s || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
 

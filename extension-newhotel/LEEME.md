@@ -1,4 +1,4 @@
-# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.3)
+# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.4)
 
 Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la ficha del huésped en NewHotel.
 **No guarda nada en NewHotel:** recepción revisa y presiona Guardar. No cambia nada en la Bitácora.
@@ -13,11 +13,16 @@ Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la f
 También se puede elegir a mano: en "Por pasar a NH", botón **"Llenar en NewHotel"** del huésped; ese queda de primero.
 
 ## Qué llena
-- Perfil: sexo, título (Sr./Sra.), nombre, apellidos, correo (los acompañantes con el del titular), fecha de nacimiento, nacionalidad.
-- Información > Personal: dirección (la "CIUDAD (DIRECCIÓN)" de la Bitácora) y país.
+- Perfil: sexo, título (Sr./Sra.), nombre, apellidos, fecha de nacimiento, nacionalidad, Check-In y Check-Out
+  (iguales a Llegada y Salida de la reserva). El email solo si está vacío (los acompañantes con el del titular).
+- Información > Personal: dirección (colombiano: ciudad donde nació; extranjero: país del pasaporte), país,
+  ciudad (la de nacimiento; si es extranjero y no existe, una ciudad grande de su país) y la provincia que pone
+  NewHotel sola. Luego toca el botón de copiar para que quede igual en Fiscal.
+- Información > Contactos: teléfono y móvil con el WhatsApp (escoge el indicativo del país).
 - Información > Documentos: Doc. Identificación o Pasaporte (número, fechas, lugar y país), marca "Nº Fiscal",
   régimen fiscal 49 y responsabilidad R-99-PN.
-- Queda a mano: ciudad y provincia, copiar Personal a Fiscal, teléfono.
+- Nunca guarda: recepción revisa y presiona Guardar. Si algo no se pudo, la extensión dice cuáles campos revisar.
+- Funciona con NewHotel en español o en inglés.
 
 ## Instalación (una vez por computador de recepción)
 1. Descomprimir la carpeta `checkin-extension` en el computador.
