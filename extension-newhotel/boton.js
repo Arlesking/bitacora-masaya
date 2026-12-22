@@ -160,7 +160,7 @@
     'padding:10px 16px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer';
   document.body.appendChild(btnC);
   setInterval(function () {
-    var enCardex = /\/cardex\//.test(location.hash);
+    var enCardex = /cardex\//i.test(location.hash) || /cardex\//i.test(location.pathname);
     btnC.hidden = !enCardex;
     if (!enCardex && panel && panel.dataset.cardex) cerrar();
   }, 1000);

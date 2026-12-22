@@ -1,4 +1,4 @@
-# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.5)
+# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.5.1)
 
 Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la ficha del huésped en NewHotel.
 **No guarda nada en NewHotel:** recepción revisa y presiona Guardar. No cambia nada en la Bitácora.
