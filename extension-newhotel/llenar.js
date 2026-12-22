@@ -172,9 +172,12 @@
     var inp = pa && pa.querySelector('input');
     if (!inp) return false;
     for (var a = 0; a < nombres.length; a++) {
-      var n = limpiarCiudad(nombres[a]);
+      // {n, exacto}: la ciudad de nacimiento de un extranjero solo sirve si existe tal cual
+      var exacto = typeof nombres[a] === 'object' && nombres[a].exacto;
+      var n = limpiarCiudad(typeof nombres[a] === 'object' ? nombres[a].n : nombres[a]);
       if (n.length < 3) continue;
       var qs = consultas(n);
+      if (exacto) qs = qs.slice(0, 2);
       for (var b = 0; b < qs.length; b++) {
         escribir(inp, qs[b], true);
         inp.dispatchEvent(new KeyboardEvent('keyup', { key: 'a', bubbles: true }));
@@ -186,7 +189,7 @@
           var partes = Array.prototype.filter.call(li.querySelectorAll('div, span'), function (e) { return !e.children.length; })
             .map(function (e) { return norm(e.textContent); });
           var cp = partes[0] || norm(li.textContent), rp = partes[1] || '';
-          if (cp.indexOf(n) !== 0) return;
+          if (cp.indexOf(n) !== 0 || (exacto && cp !== n)) return;
           var p = 2 + (cp === n ? 2 : 0) + (rp.indexOf(n) === 0 ? 3 : 0);
           if (p > puntos) { puntos = p; mejor = li; }
         });
@@ -333,7 +336,7 @@
       // El país va antes que la ciudad: al cambiar el país NewHotel borra la ciudad.
       marca('País de la dirección', await lista(p, 'country', paisDoc, aliasPais(paisDoc)));
       await espera(300);
-      var opciones = (col ? [d.lugar_nacimiento, d.lugar_expedicion] : [d.lugar_nacimiento])
+      var opciones = (col ? [d.lugar_nacimiento, d.lugar_expedicion] : [d.lugar_nacimiento && { n: d.lugar_nacimiento, exacto: true }])
         .concat(CIUDAD_PAIS[norm(paisDoc)] || []).filter(Boolean);
       marca('Ciudad y provincia', await ciudad(p, opciones));
       // Copiar Personal → Fiscal (botón debajo de Ciudad)
