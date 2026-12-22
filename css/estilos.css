@@ -516,3 +516,7 @@ body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
 .ci-disparo { width: 72px; height: 72px; border-radius: 50%; border: 5px solid #fff; background: rgba(255,255,255,.3); cursor: pointer; }
 .ci-disparo:active { background: #fff; }
 .ci-camara.ci-flash video { opacity: .3; }
+/* Fecha del check-in: decide la carpeta del día en Drive */
+.ci-fecha { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 4px 0 12px; }
+.ci-fecha label { width: 100%; margin: 0; }
+.ci-fecha input { flex: 1; min-width: 160px; }

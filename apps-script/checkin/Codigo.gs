@@ -42,6 +42,7 @@ function doPost(e) {
     if (p.accion === 'probar') r = { nombre: usuario.nombre, hotel: hotel.nombre };
     else if (p.accion === 'leer') r = leerDocumento_(p, hotel);
     else if (p.accion === 'guardar') r = guardar_(p, hotel, usuario);
+    else if (p.accion === 'foto') r = fotoParaNH_(p, hotel);
     else throw new Error('Acción no válida.');
     r.ok = true;
   } catch (err) {
@@ -99,7 +100,7 @@ function leerDocumento_(p, hotel) {
   if (!p.archivos || !p.archivos.length) throw new Error('No llegó ninguna foto.');
   if (p.archivos.length > 4) throw new Error('Máximo 4 archivos por huésped.');
 
-  var carpeta = carpetaDelDia_(hotel, new Date(), true);
+  var carpeta = carpetaDelDia_(hotel, fechaDe_(p.fecha), true);
   var provisional = habitacion + ' - HUESPED ' + (Number(p.numeroHuesped) || 1);
 
   var blobs = [];
@@ -115,7 +116,8 @@ function leerDocumento_(p, hotel) {
     fotos.push({ id: archivo.getId(), lado: lado, ext: ext });
   });
 
-  var resultado = { campos: null, aviso: '' };
+  // Los ids de las fotos viajan con el check-in para que la extensión las suba al Cardex de NewHotel.
+  var resultado = { campos: null, aviso: '', fotos: fotos.map(function (f) { return { id: f.id, lado: f.lado }; }) };
   try {
     resultado.campos = interpretarDocumento_(ocrDrive_(blobs));
   } catch (e) {
@@ -145,7 +147,7 @@ function guardar_(p, hotel, usuario) {
   var huespedes = (p.huespedes || []).slice(0, 12);
   if (!huespedes.length) throw new Error('No hay datos para guardar.');
   var ahora = new Date();
-  var carpeta = carpetaDelDia_(hotel, ahora, true);
+  var carpeta = carpetaDelDia_(hotel, fechaDe_(p.fecha), true);
   var hora = Utilities.formatDate(ahora, CONFIG.zonaHoraria, 'HHmm');
   var titular = limpiarTexto_(p.titular, 60) || 'HUESPED';
   var texto = huespedes.map(function (h) {
@@ -157,7 +159,54 @@ function guardar_(p, hotel, usuario) {
   return { nombre: nombre };
 }
 
+/**
+ * Devuelve una foto ya guardada, para que la extensión de Chrome arme el PDF del Cardex.
+ * Solo entrega archivos que están dentro de la carpeta de ese hotel (AÑO / MES / DÍA).
+ * p = { id }
+ */
+function fotoParaNH_(p, hotel) {
+  var archivo;
+  try { archivo = DriveApp.getFileById(String(p.id || '')); } catch (e) { throw new Error('No encontré esa foto en Drive.'); }
+  if (!dentroDe_(archivo, hotel.carpetaRaizId, 4)) throw new Error('Esa foto no es de la carpeta de ' + hotel.nombre + '.');
+  var blob = archivo.getBlob();
+  if (blob.getBytes().length > MAX_BYTES_ARCHIVO) throw new Error('La foto pesa demasiado.');
+  return { mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()), nombre: archivo.getName() };
+}
+
+function dentroDe_(archivo, raizId, niveles) {
+  var actuales = [archivo];
+  for (var n = 0; n < niveles; n++) {
+    var padres = [];
+    for (var i = 0; i < actuales.length; i++) {
+      var it = actuales[i].getParents();
+      while (it.hasNext()) {
+        var c = it.next();
+        if (c.getId() === raizId) return true;
+        padres.push(c);
+      }
+    }
+    if (!padres.length) return false;
+    actuales = padres;
+  }
+  return false;
+}
+
 /* ---------------- Carpetas ---------------- */
+
+/**
+ * La fecha que elige recepción en el check-in ("2026-12-22"): decide la carpeta del día.
+ * Sin fecha, o con una que no tiene sentido (más de 60 días antes o 7 después), usa hoy.
+ */
+function fechaDe_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return new Date();
+  var hoy = Utilities.formatDate(new Date(), CONFIG.zonaHoraria, 'yyyy-MM-dd');
+  var mh = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hoy);
+  var dias = (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(+mh[1], +mh[2] - 1, +mh[3])) / 86400000;
+  if (dias < -60 || dias > 7) return new Date();
+  // Mediodía en Bogotá (UTC-5): así el día no cambia al pasarlo a la zona del hotel
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 17, 0, 0));
+}
 
 /** Busca (o crea si falta) la carpeta AÑO / MES / DÍA dentro de la raíz del hotel. */
 function carpetaDelDia_(hotel, fecha, crear) {

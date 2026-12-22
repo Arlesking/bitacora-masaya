@@ -3123,7 +3123,12 @@ let CI_LOTE = null;
 // Lo nuevo (varias fotos, fotos fijas, girar, contacto escrito por recepción) se prueba primero
 // solo en el Hotel de pruebas. Para encenderlo en todos: que ciNuevo() devuelva true.
 const CI_HOTEL_PRUEBAS = "01bbf191-4096-458e-b174-3c7ab07e0c9a";
-const ciNuevo = () => S.hotel?.id === CI_HOTEL_PRUEBAS;
+// Encendido en todos los hoteles el 22/12/2026 (Andrew lo pidió para Cayena y Masaya Tayrona).
+const ciNuevo = () => true;
+// Fecha del check-in (decide la carpeta del día en Drive). Arranca en hoy y recepción la puede cambiar.
+const hoyBogota = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+let ciFecha = { valor: hoyBogota(), puesta: false };
+const fechaCheckin = () => (ciFecha.puesta ? ciFecha.valor : (ciFecha.valor = hoyBogota()));
 let ciCamara = null;    // { stream, el } mientras la cámara de "Tomar fotos seguidas" está abierta
 const loteNuevo = () => ({ hotel: S.hotel.id, fotos: [], sel: [], hab: "", pares: true, cola: [] });
 function agregarAlLote(fotos) {
@@ -3152,6 +3157,19 @@ const checkinNuevo = (pestana) => ({ hotel: S.hotel.id, pestana, habitacion: "",
   huesped: false, enviando: false, huespedes: [huespedNuevo()] });
 function borrarCheckin() { cerrarCamara(); CI = null; ciLista = null; CI_LOTE = null; document.body.classList.remove("modo-huesped"); }
 const usaCheckin = () => !!CHECKIN_URL && usaModulo("checkin");
+
+// La extensión de Chrome de NewHotel pide aquí las fotos de un huésped (para el PDF del Cardex).
+// Solo responde a la misma página y solo con fotos de la carpeta de este hotel (lo revisa el Apps Script).
+window.addEventListener("message", async (e) => {
+  const d = e.data;
+  if (e.source !== window || e.origin !== location.origin || !d || d.tipo !== "ci-foto-pedir") return;
+  const responder = (x) => window.postMessage({ tipo: "ci-foto", id: d.id, ...x }, location.origin);
+  try {
+    if (!S.hotel || !usaCheckin()) throw new Error("El check-in no está activo aquí.");
+    const r = await llamarCheckin({ accion: "foto", id: String(d.id).slice(0, 80) });
+    responder({ mime: r.mime, base64: r.base64 });
+  } catch (err) { responder({ error: err.message }); }
+});
 
 async function llamarCheckin(datos) {
   const { data: { session } } = await sb.auth.getSession();
@@ -3355,7 +3373,10 @@ async function vCheckin() {
       : CI.correo || CI.whatsapp
         ? `<p>${esc(CI.correo || "Sin correo")} · ${esc(CI.whatsapp || "Sin WhatsApp")}${CI.autoriza ? " · Autorizó datos" : ""}</p>`
         : `<p class="meta">Pásale el celular al huésped para que escriba su correo y WhatsApp. No verá los datos del documento.</p>`;
-    return `<p class="meta">Las fotos quedan en el Drive de recepción de ${esc(S.hotel.nombre)}.</p>
+    return `<p class="meta">Las fotos quedan en el Drive de recepción de ${esc(S.hotel.nombre)}, en la carpeta del día que elijas.</p>
+      <div class="ci-fecha"><label for="ci-fecha">Fecha (carpeta en Drive)</label>
+        <input id="ci-fecha" type="date" value="${esc(fechaCheckin())}" max="${esc(hoyBogota())}">
+        ${fechaCheckin() !== hoyBogota() ? `<button class="btn sec chico" type="button" id="ci-fecha-hoy">Volver a hoy</button>` : ""}</div>
       ${ciNuevo() ? lotePanel() : ""}
       <label for="ci-hab">Habitación</label>
       <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
@@ -3389,7 +3410,7 @@ async function vCheckin() {
   const tarjetaNH = (c) => `<div class="tarjeta ${c.enNH ? "ci-hecho" : ""}">
       <div class="titulo">${esc(c.habitacion)} · ${esc(c.titular)}</div>
       <p class="meta">${esc(haceTexto(c.creado))} · por ${esc(c.por)}${c.enNH ? ` · En NH por ${esc(c.enNH.por)}` : ""}</p>
-      ${c.enNH ? "" : c.huespedes.map((h) => `<p class="ci-quien">${esc(h.titulo)}</p>${h.lineas.map(fila).join("")}`).join("")}
+      ${c.enNH ? "" : c.huespedes.map((h) => `<p class="ci-quien" data-fotos="${esc(JSON.stringify((h.fotos ?? []).map((f) => f.id)))}">${esc(h.titulo)}</p>${h.lineas.map(fila).join("")}`).join("")}
       <div class="acciones">${c.enNH
         ? `<button class="btn sec chico" type="button" data-marcar="${esc(c.id)}" data-listo="0">Deshacer</button>`
         : `<button class="btn sec" type="button" data-copiar-todo="${esc(c.id)}">Copiar todo</button>
@@ -3431,8 +3452,9 @@ async function vCheckin() {
     const archivos = ["frente", "reverso"].filter((l) => h.archivos[l]).map((l) => ({ lado: l, mime: h.archivos[l].mime, base64: h.archivos[l].base64 }));
     h.leyendo = true; h.aviso = ""; pintar();
     try {
-      const r = await llamarCheckin({ accion: "leer", habitacion: CI.habitacion, numeroHuesped: i + 1, archivos });
+      const r = await llamarCheckin({ accion: "leer", habitacion: CI.habitacion, numeroHuesped: i + 1, archivos, fecha: fechaCheckin() });
       h.leido = true; h.aviso = r.aviso || "";
+      h.fotos = Array.isArray(r.fotos) ? r.fotos.slice(0, 4) : [];
       if (r.campos) h.campos = r.campos;
     } catch (err) { h.aviso = err.message; }
     h.leyendo = false;
@@ -3449,6 +3471,10 @@ async function vCheckin() {
       CI.otra = t.value === "__otra"; CI.habitacion = CI.otra ? "" : t.value; pintar();
       if (CI.otra) raiz.querySelector("#ci-otra")?.focus();
     } else if (t.id === "ci-autoriza") CI.autoriza = t.checked;
+    else if (t.id === "ci-fecha") {
+      ciFecha = t.value ? { valor: t.value, puesta: t.value !== hoyBogota() } : { valor: hoyBogota(), puesta: false };
+      pintar();
+    }
     else if (t.id === "ci-lote-hab") { if (CI_LOTE) CI_LOTE.hab = t.value; }
     else if (t.id === "ci-lote-pares") { if (CI_LOTE) CI_LOTE.pares = t.checked; }
     else if (t.id === "ci-lote-galeria") {
@@ -3537,12 +3563,13 @@ async function vCheckin() {
       } catch (err) { aviso(err.message, true); }
       if (ahi()) pintar();
     } else if (b.id === "ci-actualizar") cargarLista();
+    else if (b.id === "ci-fecha-hoy") { ciFecha = { valor: hoyBogota(), puesta: false }; pintar(); }
     else if (b.id === "ci-agregar") { CI.huespedes.push(huespedNuevo()); pintar(); }
     else if (b.id === "ci-pasar") { CI.huesped = true; pintar(); window.scrollTo(0, 0); raiz.querySelector("#ci-correo")?.focus(); }
     else if (b.id === "ci-listo") { CI.huesped = false; pintar(); window.scrollTo(0, 0); }
     else if (b.id === "ci-enviar") {
       const huespedes = CI.huespedes.map((h, i) => ({ h, i })).filter(({ h }) => h.leido)
-        .map(({ h, i }) => ({ titulo: i ? "ACOMPAÑANTE " + i : "TITULAR", lineas: lineasHuesped(h.campos, i === 0) }));
+        .map(({ h, i }) => ({ titulo: i ? "ACOMPAÑANTE " + i : "TITULAR", lineas: lineasHuesped(h.campos, i === 0), fotos: h.fotos ?? [] }));
       const c = CI.huespedes[0].campos;
       CI.enviando = true; pintar();
       try {
@@ -3550,7 +3577,7 @@ async function vCheckin() {
         await q(sb.from("checkins").insert({ hotel_id: S.hotel.id, ...datos }));
         aviso("Enviado. Ya aparece en el PC en “Por pasar a NH”.");
         // El .txt en Drive es el registro junto a las fotos; si falla, el PC igual ya tiene los datos
-        llamarCheckin({ accion: "guardar", ...datos }).catch(() => aviso("Enviado al PC, pero no se guardó el .txt en Drive.", true));
+        llamarCheckin({ accion: "guardar", ...datos, fecha: fechaCheckin() }).catch(() => aviso("Enviado al PC, pero no se guardó el .txt en Drive.", true));
         CI = checkinNuevo("tomar");
         cargarLista();
         const siguiente = CI_LOTE?.hotel === S.hotel.id ? CI_LOTE.cola[0] : null;

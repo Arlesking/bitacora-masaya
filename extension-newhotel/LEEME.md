@@ -1,4 +1,4 @@
-# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.4.1)
+# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.5)
 
 Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la ficha del huésped en NewHotel.
 **No guarda nada en NewHotel:** recepción revisa y presiona Guardar. No cambia nada en la Bitácora.
@@ -21,6 +21,9 @@ También se puede elegir a mano: en "Por pasar a NH", botón **"Llenar en NewHot
 - Información > Contactos: teléfono y móvil con el WhatsApp (escoge el indicativo del país).
 - Información > Documentos: Doc. Identificación o Pasaporte (número, fechas, lugar y país), marca "Nº Fiscal",
   régimen fiscal 49 y responsabilidad R-99-PN.
+- Cardex: con la reserva ya guardada, abre "Cardex" desde la ficha del huésped y toca "Subir documento del check-in".
+  Arma un PDF con el frente y el reverso (NewHotel solo acepta PDF) llamado "HABITACIÓN - NOMBRE.pdf" y lo sube en
+  Documentos → Adicionar. Las fotos las trae la Bitácora (debe estar abierta en Por pasar a NH y decir "fotos listas").
 - Nunca guarda: recepción revisa y presiona Guardar. Si algo no se pudo, la extensión dice cuáles campos revisar.
 - Funciona con NewHotel en español o en inglés.
 
