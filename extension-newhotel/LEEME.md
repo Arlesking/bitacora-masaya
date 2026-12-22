@@ -1,4 +1,4 @@
-# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.4)
+# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.4.1)
 
 Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la ficha del huésped en NewHotel.
 **No guarda nada en NewHotel:** recepción revisa y presiona Guardar. No cambia nada en la Bitácora.
@@ -28,7 +28,7 @@ También se puede elegir a mano: en "Por pasar a NH", botón **"Llenar en NewHot
 1. Descomprimir la carpeta `checkin-extension` en el computador.
 2. En Chrome: abrir `chrome://extensions` → activar **Modo de desarrollador** (arriba a la derecha)
    → **Cargar descomprimida** → elegir la carpeta.
-3. Recargar la Bitácora y NewHotel.
+3. Recargar la Bitácora (F5) y NewHotel. Junto a "Actualizar" en Por pasar a NH debe decir "Extensión de NewHotel conectada".
 
 No necesita PIN, claves ni otro Apps Script.
 

@@ -84,11 +84,36 @@
       var hs = huespedesDe(t).map(function (h) { return { titulo: h.titulo, datos: h.datos }; });
       if (hs.length) cola.push({ id: b.getAttribute('data-copiar-todo'), habitacion: (hs[0].datos.habitacion || ''), huespedes: hs });
     });
+    var n = cola.reduce(function (s, c) { return s + c.huespedes.length; }, 0);
     var txt = JSON.stringify(cola);
-    if (txt === ultima && Date.now() - guardado < 30000) return;
+    if (txt === ultima && Date.now() - guardado < 30000) return n;
     ultima = txt; guardado = Date.now();
     chrome.storage.local.set({ cola: { hora: Date.now(), checkins: cola } });
+    return n;
   }
 
-  setInterval(function () { poner(); copiarCola(); }, 1000);
+  // Aviso junto a "Actualizar": dice si la extensión está conectada y cuántos huéspedes pasó.
+  function conectada() { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } }
+  function estado(n) {
+    var act = document.getElementById('ci-actualizar');
+    if (!act) return;
+    var caja = act.parentElement;
+    var e = document.getElementById('ci-nh-estado');
+    if (!e || e.parentElement !== caja) {
+      if (e) e.remove();
+      e = document.createElement('span'); e.id = 'ci-nh-estado';
+      e.style.cssText = 'align-self:center;font:600 12px system-ui,sans-serif;padding:4px 10px;border-radius:12px';
+      caja.appendChild(e);
+    }
+    var ok = conectada();
+    e.style.background = ok ? '#e3f3e8' : '#fde7e5';
+    e.style.color = ok ? '#1c7c3c' : '#b3261e';
+    e.textContent = ok ? 'Extensión de NewHotel conectada · ' + n + (n === 1 ? ' huésped listo' : ' huéspedes listos')
+                       : 'La extensión se desconectó: recarga esta página (F5)';
+  }
+
+  setInterval(function () {
+    if (!conectada()) { estado(0); return; }
+    try { poner(); var n = copiarCola(); estado(n || 0); } catch (e) { estado(0); }
+  }, 1000);
 })();
