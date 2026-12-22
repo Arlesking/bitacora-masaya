@@ -50,7 +50,9 @@ async function datos(e, r, cuerpo) {
 async function primeroRed(e, r, nombre, clave, espera, soloLeer = false) {
   const cache = await caches.open(nombre);
   const guardada = await cache.match(clave, { ignoreVary: true });
-  const red = fetch(r).then((res) => {
+  // "no-cache": pregunta siempre al servidor si hay versión nueva (si no la hay, responde rápido sin bajar nada).
+  // Sin esto el navegador usaba hasta 10 minutos su copia y los arreglos no se veían enseguida.
+  const red = fetch(r.mode === "navigate" ? r.url : r, { cache: "no-cache" }).then((res) => {
     if (res.ok && !soloLeer) e.waitUntil(guardar(cache, clave, res.clone()));
     return res;
   });
