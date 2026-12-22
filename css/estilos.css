@@ -520,3 +520,6 @@ body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
 .ci-fecha { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 4px 0 12px; }
 .ci-fecha label { width: 100%; margin: 0; }
 .ci-fecha input { flex: 1; min-width: 160px; }
+/* Foto del documento con su botón de girar antes de leer */
+.ci-foto-caja { width: calc(50% - 5px); display: flex; flex-direction: column; gap: 6px; }
+.ci-foto-caja .ci-foto { width: 100%; }

@@ -3264,8 +3264,9 @@ async function vCheckin() {
   // ----- Celular: tomar el documento -----
   const caja = (i, lado, rotulo, h) => {
     const a = h.archivos[lado];
-    return `<label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${CAMARA}${rotulo}</span>`}
-      <input class="oculto" type="file" accept="image/*,application/pdf" data-foto="${i}" data-lado="${lado}"></label>`;
+    return `<div class="ci-foto-caja"><label class="foto ci-foto">${a ? (a.vista ? `<img src="${a.vista}" alt="${rotulo}">` : "<span>PDF listo</span>") : `<span>${CAMARA}${rotulo}</span>`}
+      <input class="oculto" type="file" accept="image/*,application/pdf" data-foto="${i}" data-lado="${lado}"></label>
+      ${a?.vista ? `<button type="button" class="btn sec chico" data-girar-foto="${i}" data-lado="${lado}">↻ Girar</button>` : ""}</div>`;
   };
   const huesped = (h, i) => `<div class="tarjeta">
     <div class="titulo">${i ? "Acompañante " + i : "Titular"}${i ? ` <button class="btn sec chico" type="button" data-quitar="${i}" style="float:right">Quitar</button>` : ""}</div>
@@ -3532,6 +3533,13 @@ async function vCheckin() {
     if (b.dataset.pestana) { CI.pestana = b.dataset.pestana; pintar(); if (CI.pestana === "nh") cargarLista(); }
     else if (b.dataset.leer !== undefined) leer(+b.dataset.leer);
     else if (b.id === "ci-camara") abrirCamara();
+    else if (b.dataset.girarFoto !== undefined) {
+      const hu = CI.huespedes[+b.dataset.girarFoto];
+      if (hu?.archivos[b.dataset.lado]) {
+        try { hu.archivos[b.dataset.lado] = await girarFoto(hu.archivos[b.dataset.lado]); } catch (err) { aviso(err.message, true); }
+        pintar();
+      }
+    }
     else if (b.dataset.ver !== undefined) {
       const a = CI.huespedes[+b.dataset.ver]?.archivos[b.dataset.lado];
       if (!a?.vista) return;
