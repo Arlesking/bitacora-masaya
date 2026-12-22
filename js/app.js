@@ -3118,10 +3118,24 @@ const CAMARA = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h
 const CI_LADO = 1600;   // la lectura necesita más detalle que las fotos de novedades
 let CI = null;
 let ciLista = null;     // lo último que llegó de "Por pasar a NH"
+// Fotos tomadas seguidas, antes de repartirlas por habitación. Solo en la memoria de esta pestaña.
+let CI_LOTE = null;
+let ciCamara = null;    // { stream, el } mientras la cámara de "Tomar fotos seguidas" está abierta
+const loteNuevo = () => ({ hotel: S.hotel.id, fotos: [], sel: [], hab: "", pares: true, cola: [] });
+function agregarAlLote(fotos) {
+  if (!CI_LOTE || CI_LOTE.hotel !== S.hotel.id) CI_LOTE = loteNuevo();
+  fotos.forEach((f) => CI_LOTE.fotos.push({ ...f, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), hab: "", reverso: false }));
+}
+function cerrarCamara() {
+  if (!ciCamara) return;
+  ciCamara.stream.getTracks().forEach((t) => t.stop());
+  ciCamara.el.remove();
+  ciCamara = null;
+}
 const huespedNuevo = () => ({ archivos: { frente: null, reverso: null }, campos: {}, leido: false, leyendo: false, aviso: "" });
 const checkinNuevo = (pestana) => ({ hotel: S.hotel.id, pestana, habitacion: "", otra: false, correo: "", whatsapp: "", autoriza: false,
   huesped: false, enviando: false, huespedes: [huespedNuevo()] });
-function borrarCheckin() { CI = null; ciLista = null; document.body.classList.remove("modo-huesped"); }
+function borrarCheckin() { cerrarCamara(); CI = null; ciLista = null; CI_LOTE = null; document.body.classList.remove("modo-huesped"); }
 const usaCheckin = () => !!CHECKIN_URL && usaModulo("checkin");
 
 async function llamarCheckin(datos) {
@@ -3219,26 +3233,116 @@ async function vCheckin() {
   };
   const huesped = (h, i) => `<div class="tarjeta">
     <div class="titulo">${i ? "Acompañante " + i : "Titular"}${i ? ` <button class="btn sec chico" type="button" data-quitar="${i}" style="float:right">Quitar</button>` : ""}</div>
-    <div class="fotos">${caja(i, "frente", "Frente", h)}${caja(i, "reverso", "Reverso (si tiene)", h)}</div>
+    ${h.leido || h.leyendo
+      ? `<div class="ci-fotos-fijas">${["frente", "reverso"].filter((l) => h.archivos[l]?.vista).map((l) => `<button type="button" class="ci-ver" data-ver="${i}" data-lado="${l}" aria-label="Ampliar ${l}"><img src="${h.archivos[l].vista}" alt="${l}"></button>`).join("")}</div>
+         <p class="ayuda">Toca una foto para ampliarla.</p>`
+      : `<div class="fotos">${caja(i, "frente", "Frente", h)}${caja(i, "reverso", "Reverso (si tiene)", h)}</div>`}
     <button class="btn ancho" type="button" data-leer="${i}" ${h.archivos.frente && !h.leyendo ? "" : "disabled"}>${h.leyendo ? "Leyendo y guardando…" : h.leido ? "Volver a leer" : "Leer documento"}</button>
     ${h.aviso ? `<p class="ci-aviso">${esc(h.aviso)}</p>` : ""}
     ${h.campos.dudas?.length ? `<p class="ci-aviso">Revisa o completa: ${esc(h.campos.dudas.join(", "))}.</p>` : ""}
     ${h.leido ? `<div class="ci-campos">${CAMPOS_CI.map(([k, t]) => `<div class="${["nombres", "tipo_documento"].includes(k) ? "ancho" : ""}">
       <label for="ci-${i}-${k}">${t}</label><input id="ci-${i}-${k}" type="text" data-h="${i}" data-c="${k}" class="${h.campos[k] ? "" : "ci-vacio"}" value="${esc(h.campos[k] ?? "")}" autocomplete="off"></div>`).join("")}</div>` : ""}
   </div>`;
+  // ----- Celular: varias fotos seguidas, repartidas por habitación -----
+  const lotePanel = () => {
+    const L = CI_LOTE && CI_LOTE.hotel === S.hotel.id ? CI_LOTE : null;
+    const sueltas = L ? L.fotos.filter((f) => !f.hab) : [];
+    const habs = L ? [...new Set(L.fotos.filter((f) => f.hab).map((f) => f.hab))] : [];
+    const img = (f) => f.vista ? `<img src="${f.vista}" alt="Foto del documento">` : "<span>PDF</span>";
+    const elegir = lista.length
+      ? `<select id="ci-lote-hab"><option value="">Habitación…</option>${lista.map((n) => `<option ${n === L?.hab ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`
+      : `<input id="ci-lote-hab" type="text" placeholder="Habitación" maxlength="30" autocapitalize="characters" value="${esc(L?.hab ?? "")}">`;
+    return `<div class="tarjeta ci-lote"><div class="titulo">Varias habitaciones</div>
+      <p class="meta">Toma todas las fotos seguidas y después pasa cada una a su habitación.</p>
+      <div class="ci-lote-botones"><button class="btn sec" type="button" id="ci-camara">${CAMARA}Tomar fotos seguidas</button>
+        <label class="btn sec">Elegir de la galería<input class="oculto" type="file" accept="image/*" multiple id="ci-lote-galeria"></label></div>
+      ${sueltas.length ? `<p class="ci-quien">Sin habitación (${sueltas.length}): toca las de una misma habitación</p>
+        <div class="ci-minis">${sueltas.map((f) => { const n = L.sel.indexOf(f.id) + 1;
+          return `<button type="button" class="ci-mini ${n ? "sel" : ""}" data-lote-foto="${f.id}" aria-pressed="${!!n}">${img(f)}${n ? `<span class="ci-num">${n}</span>` : ""}</button>`; }).join("")}</div>
+        <label class="check ci-pares"><input type="checkbox" id="ci-lote-pares" ${L.pares ? "checked" : ""}> Van de a dos: frente y reverso, en el orden en que las tocas</label>
+        <div class="ci-lote-asignar">${elegir}
+          <button class="btn" type="button" id="ci-lote-pasar" ${L.sel.length ? "" : "disabled"}>Pasar ${L.sel.length || ""} a esa habitación</button></div>` : ""}
+      ${habs.map((h) => {
+        const fs = L.fotos.filter((f) => f.hab === h);
+        return `<div class="ci-lote-hab"><div class="ci-lote-cab"><b>${esc(h)}</b><span class="meta">${fs.length} foto${fs.length === 1 ? "" : "s"}</span>
+            ${L.cola.includes(h) ? `<span class="meta">En espera: se abre al enviar la actual</span>` : ""}
+            <button class="btn chico" type="button" data-lote-abrir="${esc(h)}">Leer ahora</button></div>
+          <div class="ci-minis">${fs.map((f, i) => `<div class="ci-mini-caja"><div class="ci-mini">${img(f)}</div>
+            ${i ? `<button type="button" class="btn sec chico ${f.reverso ? "ci-on" : ""}" data-lote-reverso="${f.id}">${f.reverso ? "Reverso ✓" : "¿Es reverso?"}</button>` : ""}
+            <button type="button" class="btn sec chico" data-lote-soltar="${f.id}">Quitar</button></div>`).join("")}</div></div>`;
+      }).join("")}
+      ${L?.fotos.length ? `<p class="ayuda">Con “de a dos” activo, la segunda foto de cada par queda como reverso del mismo documento. Sin esa marca, cada foto es un huésped.</p>
+        <button class="btn sec chico" type="button" id="ci-lote-borrar">Descartar todas</button>` : ""}
+    </div>`;
+  };
+  async function abrirLote(hab) {
+    if (CI.huespedes.some((h) => h.leido) && !(await confirmar(`Hay un check-in en pantalla sin enviar. ¿Cambiarlo por ${hab}? Lo de pantalla se borra (las fotos ya quedaron en Drive).`, { boton: "Cambiar" }))) return;
+    const fs = CI_LOTE.fotos.filter((f) => f.hab === hab);
+    const huespedes = [];
+    fs.forEach((f) => {
+      const a = { mime: f.mime, base64: f.base64, vista: f.vista };
+      const ultimo = huespedes[huespedes.length - 1];
+      if (f.reverso && ultimo && !ultimo.archivos.reverso) ultimo.archivos.reverso = a;
+      else { const h = huespedNuevo(); h.archivos.frente = a; huespedes.push(h); }
+    });
+    CI = checkinNuevo("tomar");
+    CI.habitacion = hab; CI.otra = !lista.includes(hab); CI.huespedes = huespedes.length ? huespedes : [huespedNuevo()];
+    CI_LOTE.fotos = CI_LOTE.fotos.filter((f) => f.hab !== hab);
+    CI_LOTE.cola = CI_LOTE.cola.filter((x) => x !== hab);
+    pintar();
+    raiz.querySelector("#ci-huespedes")?.scrollIntoView({ behavior: "smooth" });
+    CI.huespedes.forEach((h, i) => { if (h.archivos.frente) leer(i); });
+  }
+  async function abrirCamara() {
+    if (!navigator.mediaDevices?.getUserMedia) return aviso("Este celular no deja usar la cámara aquí. Usa “Elegir de la galería”.", true);
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    } catch { return aviso("No se pudo abrir la cámara. Revisa el permiso de cámara del navegador o usa “Elegir de la galería”.", true); }
+    cerrarCamara();
+    const el = document.createElement("div");
+    el.className = "ci-camara";
+    el.innerHTML = `<video autoplay playsinline muted></video><div class="ci-marco" aria-hidden="true"></div>
+      <p class="ci-cam-tip">Documento dentro del marco, sin reflejos</p>
+      <div class="ci-cam-barra"><span class="ci-cam-n">0 fotos</span>
+        <button type="button" class="ci-disparo" aria-label="Tomar foto"></button>
+        <button type="button" class="btn" data-cam-listo>Listo</button></div>`;
+    document.body.appendChild(el);
+    const video = el.querySelector("video");
+    video.srcObject = stream;
+    ciCamara = { stream, el };
+    window.addEventListener("hashchange", cerrarCamara, { once: true });
+    let n = 0;
+    el.querySelector(".ci-disparo").onclick = async () => {
+      if (!video.videoWidth) return;
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext("2d").drawImage(video, 0, 0);
+      el.classList.add("ci-flash"); setTimeout(() => el.classList.remove("ci-flash"), 150);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+      try {
+        agregarAlLote([await fotoDocumento(blob)]);
+        n++; el.querySelector(".ci-cam-n").textContent = n + (n === 1 ? " foto" : " fotos");
+      } catch (err) { aviso(err.message, true); }
+    };
+    el.querySelector("[data-cam-listo]").onclick = () => { cerrarCamara(); if (ahi()) pintar(); };
+  }
+
   const tomar = () => {
     const listos = CI.huespedes.some((h) => h.leido);
-    const contacto = CI.correo || CI.whatsapp
-      ? `<p>${esc(CI.correo || "Sin correo")} · ${esc(CI.whatsapp || "Sin WhatsApp")}${CI.autoriza ? " · Autorizó datos" : ""}</p>`
-      : `<p class="meta">Pásale el celular al huésped para que escriba su correo y WhatsApp. No verá los datos del documento.</p>`;
+    const contacto = `<p class="meta">${CI.autoriza ? "El huésped autorizó el uso de sus datos." : "Escríbelos aquí o pásale el celular al huésped para que los escriba y autorice sus datos. No verá los datos del documento."}</p>`;
     return `<p class="meta">Las fotos quedan en el Drive de recepción de ${esc(S.hotel.nombre)}.</p>
+      ${lotePanel()}
       <label for="ci-hab">Habitación</label>
       <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
         <option value="__otra" ${CI.otra ? "selected" : ""}>Otra…</option></select>
       ${CI.otra ? `<input id="ci-otra" type="text" placeholder="Escribe la habitación" maxlength="30" autocapitalize="characters" value="${esc(CI.habitacion)}" style="margin-top:8px">` : ""}
       <div id="ci-huespedes">${CI.huespedes.map(huesped).join("")}</div>
       <button class="btn sec ancho" type="button" id="ci-agregar">+ Agregar acompañante</button>
-      <div class="tarjeta"><div class="titulo">Contacto del titular</div>${contacto}
+      <div class="tarjeta"><div class="titulo">Contacto del titular</div>
+        <div class="ci-campos"><div><label for="ci-r-correo">Correo</label><input id="ci-r-correo" type="email" inputmode="email" autocomplete="off" autocapitalize="off" value="${esc(CI.correo)}"></div>
+          <div><label for="ci-r-wa">WhatsApp</label><input id="ci-r-wa" type="text" inputmode="tel" autocomplete="off" value="${esc(CI.whatsapp)}"></div></div>
+        ${contacto}
         <button class="btn sec ancho" type="button" id="ci-pasar">${CI.correo || CI.whatsapp ? "Volver a pasar al huésped" : "Pasar al huésped"}</button></div>
       <button class="btn ancho" type="button" id="ci-enviar" ${listos && !CI.enviando ? "" : "disabled"}>${CI.enviando ? "Enviando…" : "Enviar al PC de recepción"}</button>
       <p class="ayuda" style="text-align:center">Aparece en el PC en “Por pasar a NH”, listo para copiar.</p>
@@ -3321,6 +3425,15 @@ async function vCheckin() {
       CI.otra = t.value === "__otra"; CI.habitacion = CI.otra ? "" : t.value; pintar();
       if (CI.otra) raiz.querySelector("#ci-otra")?.focus();
     } else if (t.id === "ci-autoriza") CI.autoriza = t.checked;
+    else if (t.id === "ci-lote-hab") { if (CI_LOTE) CI_LOTE.hab = t.value; }
+    else if (t.id === "ci-lote-pares") { if (CI_LOTE) CI_LOTE.pares = t.checked; }
+    else if (t.id === "ci-lote-galeria") {
+      const archivos = [...(t.files ?? [])];
+      for (const f of archivos) {
+        try { agregarAlLote([await fotoDocumento(f)]); } catch (err) { aviso(err.message, true); }
+      }
+      pintar();
+    }
     else if (t.dataset.foto !== undefined) {
       const f = t.files?.[0]; if (!f) return;
       try { CI.huespedes[+t.dataset.foto].archivos[t.dataset.lado] = await fotoDocumento(f); pintar(); }
@@ -3331,13 +3444,51 @@ async function vCheckin() {
     const t = e.target;
     if (t.dataset.h !== undefined) { CI.huespedes[+t.dataset.h].campos[t.dataset.c] = t.value; t.classList.toggle("ci-vacio", !t.value); }
     else if (t.id === "ci-otra") CI.habitacion = MAY(t.value);
-    else if (t.id === "ci-correo") CI.correo = t.value;
-    else if (t.id === "ci-wa") CI.whatsapp = t.value;
+    else if (t.id === "ci-lote-hab" && CI_LOTE) CI_LOTE.hab = MAY(t.value);
+    else if (t.id === "ci-correo" || t.id === "ci-r-correo") CI.correo = t.value;
+    else if (t.id === "ci-wa" || t.id === "ci-r-wa") CI.whatsapp = t.value;
   });
   raiz.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b || !CI) return;
     if (b.dataset.pestana) { CI.pestana = b.dataset.pestana; pintar(); if (CI.pestana === "nh") cargarLista(); }
     else if (b.dataset.leer !== undefined) leer(+b.dataset.leer);
+    else if (b.id === "ci-camara") abrirCamara();
+    else if (b.dataset.ver !== undefined) {
+      const a = CI.huespedes[+b.dataset.ver]?.archivos[b.dataset.lado];
+      if (!a?.vista) return;
+      const v = document.createElement("div");
+      v.className = "ci-visor";
+      v.innerHTML = `<img src="${a.vista}" alt="Foto del documento"><button type="button" class="btn">Cerrar</button>`;
+      v.querySelector("button").onclick = () => v.remove();
+      window.addEventListener("hashchange", () => v.remove(), { once: true });
+      document.body.appendChild(v);
+    }
+    else if (b.dataset.loteFoto && CI_LOTE) {
+      const i = CI_LOTE.sel.indexOf(b.dataset.loteFoto);
+      if (i === -1) CI_LOTE.sel.push(b.dataset.loteFoto); else CI_LOTE.sel.splice(i, 1);
+      pintar();
+    } else if (b.id === "ci-lote-pasar" && CI_LOTE) {
+      const hab = MAY(CI_LOTE.hab);
+      if (!hab) return aviso("Primero elige la habitación.", true);
+      if (CI_LOTE.fotos.some((f) => f.hab === hab && !CI_LOTE.sel.includes(f.id)) || (CI.habitacion === hab && CI.huespedes.some((h) => h.leido || h.leyendo)))
+        return aviso(`${hab} ya tiene fotos. Elige otra habitación o quita las de ${hab}.`, true);
+      // En el orden en que se tocaron; "de a dos" marca como reverso la segunda de cada par
+      const elegidas = CI_LOTE.sel.map((id) => CI_LOTE.fotos.find((f) => f.id === id)).filter(Boolean);
+      elegidas.forEach((f, i) => { f.hab = hab; f.reverso = CI_LOTE.pares && i % 2 === 1; });
+      CI_LOTE.fotos = [...CI_LOTE.fotos.filter((f) => !elegidas.includes(f)), ...elegidas];
+      CI_LOTE.sel = []; CI_LOTE.hab = "";
+      const ocupado = CI.huespedes.some((h) => h.leido || h.leyendo);
+      if (ocupado) { CI_LOTE.cola.push(hab); aviso(`${hab} queda en espera: se abre al enviar la habitación actual.`); pintar(); }
+      else abrirLote(hab);
+    } else if (b.dataset.loteReverso && CI_LOTE) {
+      const f = CI_LOTE.fotos.find((x) => x.id === b.dataset.loteReverso); if (f) f.reverso = !f.reverso; pintar();
+    } else if (b.dataset.loteSoltar && CI_LOTE) {
+      const f = CI_LOTE.fotos.find((x) => x.id === b.dataset.loteSoltar); if (f) { f.hab = ""; f.reverso = false; } pintar();
+    } else if (b.dataset.loteAbrir && CI_LOTE) abrirLote(b.dataset.loteAbrir);
+    else if (b.id === "ci-lote-borrar") {
+      if (!(await confirmar("¿Descartar todas las fotos que no se han leído? Se borran de esta pantalla.", { boton: "Descartar" }))) return;
+      CI_LOTE = null; pintar();
+    }
     else if (b.dataset.quitar !== undefined) { CI.huespedes.splice(+b.dataset.quitar, 1); pintar(); }
     else if (b.dataset.copiar !== undefined) copiar(b.dataset.copiar);
     else if (b.dataset.copiarTodo) {
@@ -3368,6 +3519,8 @@ async function vCheckin() {
         llamarCheckin({ accion: "guardar", ...datos }).catch(() => aviso("Enviado al PC, pero no se guardó el .txt en Drive.", true));
         CI = checkinNuevo("tomar");
         cargarLista();
+        const siguiente = CI_LOTE?.hotel === S.hotel.id ? CI_LOTE.cola[0] : null;
+        if (siguiente && ahi()) { abrirLote(siguiente); return; }
       } catch (err) { aviso(err.message, true); CI.enviando = false; }
       if (ahi()) { pintar(); window.scrollTo(0, 0); }
     } else if (b.id === "ci-nuevo") {

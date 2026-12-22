@@ -479,3 +479,39 @@ body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
 .ci-atajo svg, .ci-foto svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ci-foto span { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .ci-foto svg { width: 30px; height: 30px; }
+
+/* Check-in: varias fotos seguidas, repartidas por habitación */
+.ci-lote-botones { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.ci-lote-botones .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; position: relative; }
+.ci-lote-botones svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ci-minis { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.ci-mini { position: relative; width: 78px; height: 78px; border: 2px solid var(--borde); border-radius: 8px; overflow: hidden; background: #fff; padding: 0; cursor: pointer; display: grid; place-items: center; }
+.ci-mini img { width: 100%; height: 100%; object-fit: cover; }
+.ci-mini.sel { border-color: var(--marca); box-shadow: 0 0 0 2px var(--marca); }
+.ci-num { position: absolute; top: 3px; left: 3px; background: var(--marca); color: #fff; border-radius: 10px; min-width: 20px; height: 20px; font-size: .75rem; font-weight: 700; display: grid; place-items: center; }
+.ci-mini-caja { display: flex; flex-direction: column; gap: 4px; align-items: stretch; width: 96px; }
+.ci-mini-caja .ci-mini { width: 96px; height: 96px; cursor: default; }
+.ci-mini-caja .btn.ci-on { background: var(--marca); color: #fff; }
+.ci-lote-asignar { display: flex; gap: 8px; align-items: center; }
+.ci-lote-asignar select, .ci-lote-asignar input { flex: 1; }
+.ci-lote-hab { border-top: 1px solid var(--borde); margin-top: 10px; padding-top: 8px; }
+.ci-lote-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ci-lote-cab .btn { margin-left: auto; }
+.ci-pares { margin: 4px 0 8px; font-size: .9rem; }
+/* Fotos fijas arriba mientras se revisan los datos */
+.ci-fotos-fijas { position: sticky; top: calc(58px + env(safe-area-inset-top)); z-index: 5; display: flex; gap: 8px; background: var(--superficie); padding: 6px 0; }
+.ci-ver { flex: 1; height: 150px; border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; background: #fff; padding: 0; cursor: zoom-in; }
+.ci-ver img { width: 100%; height: 100%; object-fit: contain; }
+.ci-visor { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+.ci-visor img { max-width: none; width: 160%; height: auto; }
+.ci-visor .btn { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); }
+/* Cámara para tomar fotos seguidas */
+.ci-camara { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column; }
+.ci-camara video { flex: 1; width: 100%; object-fit: contain; min-height: 0; }
+.ci-marco { position: absolute; left: 8%; right: 8%; top: 22%; bottom: 30%; border: 3px solid rgba(255,255,255,.85); border-radius: 14px; pointer-events: none; }
+.ci-cam-tip { position: absolute; top: 12px; left: 0; right: 0; text-align: center; color: #fff; margin: 0; font-size: .95rem; text-shadow: 0 1px 3px #000; }
+.ci-cam-barra { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 22px; background: #000; color: #fff; }
+.ci-cam-n { min-width: 70px; }
+.ci-disparo { width: 72px; height: 72px; border-radius: 50%; border: 5px solid #fff; background: rgba(255,255,255,.3); cursor: pointer; }
+.ci-disparo:active { background: #fff; }
+.ci-camara.ci-flash video { opacity: .3; }
