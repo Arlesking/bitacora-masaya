@@ -12,4 +12,4 @@ export const FOTOS_ACTIVAS = true;
 
 // Check-in con fotos del documento: dirección de la app web de Apps Script (apps-script/checkin),
 // la que termina en /exec. Vacío = apagado. Además el administrador lo enciende por hotel en Ajustes → Módulos.
-export const CHECKIN_URL = "https://script.google.com/macros/s/AKfycbwo7_l3sUzCif9N9GRqVPujpXhrHeMSOpVyvuW9o4Zvi8HvXUTcII4EVSm6cOwhOdzR/exec";
+export const CHECKIN_URL = "https://script.google.com/macros/s/AKfycbxbVcCakPX-W2o7iAf3jUsvF5mIezcOd9uX2l-C4omTBmSNSkeNA5iIVqLxhV3OWiG9/exec";
