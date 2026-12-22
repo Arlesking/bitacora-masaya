@@ -1,0 +1,35 @@
+# Extensión "Check-in Bitácora → NewHotel" (prototipo 0.3)
+
+Pasa los datos del check-in de la Bitácora (Check-in → Por pasar a NH) a la ficha del huésped en NewHotel.
+**No guarda nada en NewHotel:** recepción revisa y presiona Guardar. No cambia nada en la Bitácora.
+
+## Cómo se usa
+1. En el celular: Bitácora → Check-in → foto del documento → enviar (como ya funciona).
+2. En el PC, en el mismo Chrome, deja abierta la Bitácora en Check-in → **Por pasar a NH** (en cualquier pestaña).
+3. En NewHotel: abrir la reserva → lápiz del huésped → botón azul abajo a la izquierda **"Llenar desde check-in"**
+   (muestra cuántos hay por pasar) → tocar el huésped. Arriba sale primero el de la misma habitación o el mismo apellido.
+4. Revisar la ficha, Guardar, y en la Bitácora marcar **"Ya está en NH"**.
+
+También se puede elegir a mano: en "Por pasar a NH", botón **"Llenar en NewHotel"** del huésped; ese queda de primero.
+
+## Qué llena
+- Perfil: sexo, título (Sr./Sra.), nombre, apellidos, correo (los acompañantes con el del titular), fecha de nacimiento, nacionalidad.
+- Información > Personal: dirección (la "CIUDAD (DIRECCIÓN)" de la Bitácora) y país.
+- Información > Documentos: Doc. Identificación o Pasaporte (número, fechas, lugar y país), marca "Nº Fiscal",
+  régimen fiscal 49 y responsabilidad R-99-PN.
+- Queda a mano: ciudad y provincia, copiar Personal a Fiscal, teléfono.
+
+## Instalación (una vez por computador de recepción)
+1. Descomprimir la carpeta `checkin-extension` en el computador.
+2. En Chrome: abrir `chrome://extensions` → activar **Modo de desarrollador** (arriba a la derecha)
+   → **Cargar descomprimida** → elegir la carpeta.
+3. Recargar la Bitácora y NewHotel.
+
+No necesita PIN, claves ni otro Apps Script.
+
+## Ojo
+- El botón de la Bitácora aparece si la Bitácora se abre en una dirección `...github.io/...bitacora...`.
+  Si se abre en otra dirección, hay que ajustar `manifest.json`.
+- Lo elegido en la Bitácora queda en ese Chrome hasta 2 horas o hasta que se llena la ficha (se borra al llenar).
+- Si NewHotel cambia la ficha, algún campo puede dejar de llenarse: la extensión avisa cuáles revisar.
+- Sirve hasta el paso a Cloudbeds (3 feb 2027).
