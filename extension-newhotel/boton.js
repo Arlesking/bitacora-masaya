@@ -122,7 +122,8 @@
   // Muestra el botón con la ficha abierta, con cuántos check-ins hay por pasar.
   setInterval(function () {
     var hay = !!document.querySelector('div.guest-form');
-    if (!hay) { btn.hidden = true; cerrar(); return; }
+    // En el Cardex no hay ficha: no cerrar su panel (antes se cerraba al segundo)
+    if (!hay) { btn.hidden = true; if (panel && !panel.dataset.cardex) cerrar(); return; }
     opciones(function (l) {
       btn.innerHTML = 'Llenar desde check-in' + (l.length ? '<span class="ci-n">' + l.length + '</span>' : '');
       btn.hidden = false;
