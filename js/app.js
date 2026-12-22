@@ -3446,6 +3446,34 @@ async function vCheckin() {
     // No repinta si la persona está escribiendo o leyendo un documento en la otra pestaña
     if (ahi() && !CI.huesped && (CI.pestana === "nh" || !raiz.contains(document.activeElement))) pintar();
   }
+  // Si casi no se leyó, prueba la foto girada a la derecha y a la izquierda (muchas quedan de lado).
+  // El Apps Script se queda con la que más datos da y cambia la foto de Drive por la derecha.
+  const CLAVES_CI = ["nombres", "primer_apellido", "numero_documento", "fecha_nacimiento", "sexo", "nacionalidad"];
+  async function probarGirada(h, r) {
+    const antes = typeof r.puntaje === "number" ? r.puntaje : CLAVES_CI.filter((k) => r.campos?.[k]).length;
+    const lados = ["frente", "reverso"].filter((l) => h.archivos[l]?.vista && h.archivos[l].mime !== "application/pdf");
+    if (antes >= 5 || !lados.length || !h.fotos?.length) return;
+    h.aviso = "Casi no se leyó: probando la foto girada…"; if (ahi() && !CI.huesped) pintar();
+    try {
+      const variantes = [];
+      for (const giro of [90, 270]) {
+        const archivos = [];
+        for (const l of lados) {
+          let a = h.archivos[l];
+          for (let k = 0; k < giro / 90; k++) a = await girarFoto(a);
+          archivos.push({ lado: l, mime: a.mime, base64: a.base64, _a: a });
+        }
+        variantes.push({ giro, archivos });
+      }
+      const r2 = await llamarCheckin({ accion: "releer", habitacion: CI.habitacion, fotos: h.fotos, puntajeAntes: antes,
+        variantes: variantes.map((v) => ({ giro: v.giro, archivos: v.archivos.map(({ _a, ...x }) => x) })) });
+      if (r2.campos && r2.giro) {
+        h.campos = r2.campos;
+        variantes.find((v) => v.giro === r2.giro).archivos.forEach((x) => { h.archivos[x.lado] = x._a; });
+        h.aviso = "La foto estaba de lado: la giré y la volví a leer.";
+      } else h.aviso = r.aviso || "";
+    } catch { h.aviso = r.aviso || ""; }
+  }
   async function leer(i) {
     const h = CI.huespedes[i];
     if (!CI.habitacion) return aviso("Primero elige la habitación.", true);
@@ -3456,6 +3484,7 @@ async function vCheckin() {
       h.leido = true; h.aviso = r.aviso || "";
       h.fotos = Array.isArray(r.fotos) ? r.fotos.slice(0, 4) : [];
       if (r.campos) h.campos = r.campos;
+      await probarGirada(h, r);
     } catch (err) { h.aviso = err.message; }
     h.leyendo = false;
     if (ahi() && !CI.huesped) pintar();
