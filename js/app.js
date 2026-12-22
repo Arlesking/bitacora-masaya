@@ -3402,6 +3402,7 @@ async function vCheckin() {
       const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
       try {
         agregarAlLote([await fotoDocumento(blob)]);
+        guardarBorrador();
         n++; el.querySelector(".ci-cam-n").textContent = n + (n === 1 ? " foto" : " fotos");
       } catch (err) { aviso(err.message, true); }
     };
