@@ -3126,6 +3126,17 @@ function agregarAlLote(fotos) {
   if (!CI_LOTE || CI_LOTE.hotel !== S.hotel.id) CI_LOTE = loteNuevo();
   fotos.forEach((f) => CI_LOTE.fotos.push({ ...f, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), hab: "", reverso: false }));
 }
+// Gira una foto 90° a la derecha (la imagen misma, así la lectura también la recibe derecha)
+async function girarFoto(a) {
+  if (!a?.vista || a.mime === "application/pdf") return a;
+  const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error("No se pudo girar la foto.")); i.src = a.vista; });
+  const c = document.createElement("canvas");
+  c.width = img.height; c.height = img.width;
+  const g = c.getContext("2d");
+  g.translate(c.width / 2, c.height / 2); g.rotate(Math.PI / 2); g.drawImage(img, -img.width / 2, -img.height / 2);
+  const vista = c.toDataURL("image/jpeg", 0.85);
+  return { ...a, mime: "image/jpeg", vista, base64: vista.split(",")[1] };
+}
 function cerrarCamara() {
   if (!ciCamara) return;
   ciCamara.stream.getTracks().forEach((t) => t.stop());
@@ -3235,7 +3246,7 @@ async function vCheckin() {
     <div class="titulo">${i ? "Acompañante " + i : "Titular"}${i ? ` <button class="btn sec chico" type="button" data-quitar="${i}" style="float:right">Quitar</button>` : ""}</div>
     ${h.leido || h.leyendo
       ? `<div class="ci-fotos-fijas">${["frente", "reverso"].filter((l) => h.archivos[l]?.vista).map((l) => `<button type="button" class="ci-ver" data-ver="${i}" data-lado="${l}" aria-label="Ampliar ${l}"><img src="${h.archivos[l].vista}" alt="${l}"></button>`).join("")}</div>
-         <p class="ayuda">Toca una foto para ampliarla.</p>`
+         <p class="ayuda">Toca una foto para ampliarla o girarla. Si la giras, toca “Volver a leer”.</p>`
       : `<div class="fotos">${caja(i, "frente", "Frente", h)}${caja(i, "reverso", "Reverso (si tiene)", h)}</div>`}
     <button class="btn ancho" type="button" data-leer="${i}" ${h.archivos.frente && !h.leyendo ? "" : "disabled"}>${h.leyendo ? "Leyendo y guardando…" : h.leido ? "Volver a leer" : "Leer documento"}</button>
     ${h.aviso ? `<p class="ci-aviso">${esc(h.aviso)}</p>` : ""}
@@ -3258,7 +3269,8 @@ async function vCheckin() {
         <label class="btn sec">Elegir de la galería<input class="oculto" type="file" accept="image/*" multiple id="ci-lote-galeria"></label></div>
       ${sueltas.length ? `<p class="ci-quien">Sin habitación (${sueltas.length}): toca las de una misma habitación</p>
         <div class="ci-minis">${sueltas.map((f) => { const n = L.sel.indexOf(f.id) + 1;
-          return `<button type="button" class="ci-mini ${n ? "sel" : ""}" data-lote-foto="${f.id}" aria-pressed="${!!n}">${img(f)}${n ? `<span class="ci-num">${n}</span>` : ""}</button>`; }).join("")}</div>
+          return `<div class="ci-mini-caja"><button type="button" class="ci-mini ${n ? "sel" : ""}" data-lote-foto="${f.id}" aria-pressed="${!!n}">${img(f)}${n ? `<span class="ci-num">${n}</span>` : ""}</button>
+            <button type="button" class="btn sec chico" data-lote-girar="${f.id}">↻ Girar</button></div>`; }).join("")}</div>
         <label class="check ci-pares"><input type="checkbox" id="ci-lote-pares" ${L.pares ? "checked" : ""}> Van de a dos: frente y reverso, en el orden en que las tocas</label>
         <div class="ci-lote-asignar">${elegir}
           <button class="btn" type="button" id="ci-lote-pasar" ${L.sel.length ? "" : "disabled"}>Pasar ${L.sel.length || ""} a esa habitación</button></div>` : ""}
@@ -3269,6 +3281,7 @@ async function vCheckin() {
             <button class="btn chico" type="button" data-lote-abrir="${esc(h)}">Leer ahora</button></div>
           <div class="ci-minis">${fs.map((f, i) => `<div class="ci-mini-caja"><div class="ci-mini">${img(f)}</div>
             ${i ? `<button type="button" class="btn sec chico ${f.reverso ? "ci-on" : ""}" data-lote-reverso="${f.id}">${f.reverso ? "Reverso ✓" : "¿Es reverso?"}</button>` : ""}
+            <button type="button" class="btn sec chico" data-lote-girar="${f.id}">↻ Girar</button>
             <button type="button" class="btn sec chico" data-lote-soltar="${f.id}">Quitar</button></div>`).join("")}</div></div>`;
       }).join("")}
       ${L?.fotos.length ? `<p class="ayuda">Con “de a dos” activo, la segunda foto de cada par queda como reverso del mismo documento. Sin esa marca, cada foto es un huésped.</p>
@@ -3458,8 +3471,13 @@ async function vCheckin() {
       if (!a?.vista) return;
       const v = document.createElement("div");
       v.className = "ci-visor";
-      v.innerHTML = `<img src="${a.vista}" alt="Foto del documento"><button type="button" class="btn">Cerrar</button>`;
-      v.querySelector("button").onclick = () => v.remove();
+      const hu = CI.huespedes[+b.dataset.ver], lado = b.dataset.lado;
+      v.innerHTML = `<img src="${a.vista}" alt="Foto del documento">
+        <div class="ci-visor-barra"><button type="button" class="btn sec" data-girar>↻ Girar</button><button type="button" class="btn" data-cerrar>Cerrar</button></div>`;
+      v.querySelector("[data-girar]").onclick = async () => {
+        try { hu.archivos[lado] = await girarFoto(hu.archivos[lado]); v.querySelector("img").src = hu.archivos[lado].vista; } catch (err) { aviso(err.message, true); }
+      };
+      v.querySelector("[data-cerrar]").onclick = () => { v.remove(); if (ahi()) pintar(); };
       window.addEventListener("hashchange", () => v.remove(), { once: true });
       document.body.appendChild(v);
     }
@@ -3482,6 +3500,11 @@ async function vCheckin() {
       else abrirLote(hab);
     } else if (b.dataset.loteReverso && CI_LOTE) {
       const f = CI_LOTE.fotos.find((x) => x.id === b.dataset.loteReverso); if (f) f.reverso = !f.reverso; pintar();
+    } else if (b.dataset.loteGirar && CI_LOTE) {
+      const k = CI_LOTE.fotos.findIndex((x) => x.id === b.dataset.loteGirar);
+      if (k === -1) return;
+      try { CI_LOTE.fotos[k] = await girarFoto(CI_LOTE.fotos[k]); } catch (err) { aviso(err.message, true); }
+      pintar();
     } else if (b.dataset.loteSoltar && CI_LOTE) {
       const f = CI_LOTE.fotos.find((x) => x.id === b.dataset.loteSoltar); if (f) { f.hab = ""; f.reverso = false; } pintar();
     } else if (b.dataset.loteAbrir && CI_LOTE) abrirLote(b.dataset.loteAbrir);

@@ -504,7 +504,8 @@ body.modo-huesped .barra, body.modo-huesped .menu { display: none !important; }
 .ci-ver img { width: 100%; height: 100%; object-fit: contain; }
 .ci-visor { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
 .ci-visor img { max-width: none; width: 160%; height: auto; }
-.ci-visor .btn { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); }
+.ci-visor-barra { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+.ci-mini-caja .btn.chico { padding-left: 4px; padding-right: 4px; }
 /* Cámara para tomar fotos seguidas */
 .ci-camara { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column; }
 .ci-camara video { flex: 1; width: 100%; object-fit: contain; min-height: 0; }
