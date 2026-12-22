@@ -3120,6 +3120,10 @@ let CI = null;
 let ciLista = null;     // lo último que llegó de "Por pasar a NH"
 // Fotos tomadas seguidas, antes de repartirlas por habitación. Solo en la memoria de esta pestaña.
 let CI_LOTE = null;
+// Lo nuevo (varias fotos, fotos fijas, girar, contacto escrito por recepción) se prueba primero
+// solo en el Hotel de pruebas. Para encenderlo en todos: que ciNuevo() devuelva true.
+const CI_HOTEL_PRUEBAS = "01bbf191-4096-458e-b174-3c7ab07e0c9a";
+const ciNuevo = () => S.hotel?.id === CI_HOTEL_PRUEBAS;
 let ciCamara = null;    // { stream, el } mientras la cámara de "Tomar fotos seguidas" está abierta
 const loteNuevo = () => ({ hotel: S.hotel.id, fotos: [], sel: [], hab: "", pares: true, cola: [] });
 function agregarAlLote(fotos) {
@@ -3244,7 +3248,7 @@ async function vCheckin() {
   };
   const huesped = (h, i) => `<div class="tarjeta">
     <div class="titulo">${i ? "Acompañante " + i : "Titular"}${i ? ` <button class="btn sec chico" type="button" data-quitar="${i}" style="float:right">Quitar</button>` : ""}</div>
-    ${h.leido || h.leyendo
+    ${ciNuevo() && (h.leido || h.leyendo)
       ? `<div class="ci-fotos-fijas">${["frente", "reverso"].filter((l) => h.archivos[l]?.vista).map((l) => `<button type="button" class="ci-ver" data-ver="${i}" data-lado="${l}" aria-label="Ampliar ${l}"><img src="${h.archivos[l].vista}" alt="${l}"></button>`).join("")}</div>
          <p class="ayuda">Toca una foto para ampliarla o girarla. Si la giras, toca “Volver a leer”.</p>`
       : `<div class="fotos">${caja(i, "frente", "Frente", h)}${caja(i, "reverso", "Reverso (si tiene)", h)}</div>`}
@@ -3343,9 +3347,13 @@ async function vCheckin() {
 
   const tomar = () => {
     const listos = CI.huespedes.some((h) => h.leido);
-    const contacto = `<p class="meta">${CI.autoriza ? "El huésped autorizó el uso de sus datos." : "Escríbelos aquí o pásale el celular al huésped para que los escriba y autorice sus datos. No verá los datos del documento."}</p>`;
+    const contacto = ciNuevo()
+      ? `<p class="meta">${CI.autoriza ? "El huésped autorizó el uso de sus datos." : "Escríbelos aquí o pásale el celular al huésped para que los escriba y autorice sus datos. No verá los datos del documento."}</p>`
+      : CI.correo || CI.whatsapp
+        ? `<p>${esc(CI.correo || "Sin correo")} · ${esc(CI.whatsapp || "Sin WhatsApp")}${CI.autoriza ? " · Autorizó datos" : ""}</p>`
+        : `<p class="meta">Pásale el celular al huésped para que escriba su correo y WhatsApp. No verá los datos del documento.</p>`;
     return `<p class="meta">Las fotos quedan en el Drive de recepción de ${esc(S.hotel.nombre)}.</p>
-      ${lotePanel()}
+      ${ciNuevo() ? lotePanel() : ""}
       <label for="ci-hab">Habitación</label>
       <select id="ci-hab"><option value="">Elige…</option>${lista.map((n) => `<option ${n === CI.habitacion && !CI.otra ? "selected" : ""}>${esc(n)}</option>`).join("")}
         <option value="__otra" ${CI.otra ? "selected" : ""}>Otra…</option></select>
@@ -3353,8 +3361,8 @@ async function vCheckin() {
       <div id="ci-huespedes">${CI.huespedes.map(huesped).join("")}</div>
       <button class="btn sec ancho" type="button" id="ci-agregar">+ Agregar acompañante</button>
       <div class="tarjeta"><div class="titulo">Contacto del titular</div>
-        <div class="ci-campos"><div><label for="ci-r-correo">Correo</label><input id="ci-r-correo" type="email" inputmode="email" autocomplete="off" autocapitalize="off" value="${esc(CI.correo)}"></div>
-          <div><label for="ci-r-wa">WhatsApp</label><input id="ci-r-wa" type="text" inputmode="tel" autocomplete="off" value="${esc(CI.whatsapp)}"></div></div>
+        ${ciNuevo() ? `<div class="ci-campos"><div><label for="ci-r-correo">Correo</label><input id="ci-r-correo" type="email" inputmode="email" autocomplete="off" autocapitalize="off" value="${esc(CI.correo)}"></div>
+          <div><label for="ci-r-wa">WhatsApp</label><input id="ci-r-wa" type="text" inputmode="tel" autocomplete="off" value="${esc(CI.whatsapp)}"></div></div>` : ""}
         ${contacto}
         <button class="btn sec ancho" type="button" id="ci-pasar">${CI.correo || CI.whatsapp ? "Volver a pasar al huésped" : "Pasar al huésped"}</button></div>
       <button class="btn ancho" type="button" id="ci-enviar" ${listos && !CI.enviando ? "" : "disabled"}>${CI.enviando ? "Enviando…" : "Enviar al PC de recepción"}</button>
