@@ -153,13 +153,146 @@
     });
   };
 
+  // ---------------- Cardex: subir el PDF del documento ----------------
+  var btnC = document.createElement('button');
+  btnC.id = 'ci-btn-cardex'; btnC.hidden = true; btnC.textContent = 'Subir documento del check-in';
+  btnC.style.cssText = 'position:fixed;left:18px;bottom:18px;z-index:99999;background:#0b4f8a;color:#fff;border:0;border-radius:22px;' +
+    'padding:10px 16px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer';
+  document.body.appendChild(btnC);
+  setInterval(function () {
+    var enCardex = /\/cardex\//.test(location.hash);
+    btnC.hidden = !enCardex;
+    if (!enCardex && panel && panel.dataset.cardex) cerrar();
+  }, 1000);
+
+  function nombreArchivo(d) {
+    var limpio = function (s) { return String(s || '').replace(/[\\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase(); };
+    var nom = limpio([d.nombres, d.primer_apellido].filter(Boolean).join(' ')) || 'HUESPED';
+    return (d.habitacion ? limpio(d.habitacion) + ' - ' : '') + nom + '.pdf';
+  }
+
+  async function aJpeg(f) {
+    var bin = atob(f.base64), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    var blob = new Blob([u], { type: f.mime || 'image/jpeg' });
+    var bmp = await createImageBitmap(blob);
+    if (/jpe?g/i.test(f.mime || '')) return { bytes: u, w: bmp.width, h: bmp.height };
+    var c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+    var j = await new Promise(function (r) { c.toBlob(r, 'image/jpeg', 0.9); });
+    return { bytes: new Uint8Array(await j.arrayBuffer()), w: bmp.width, h: bmp.height };
+  }
+
+  // PDF sencillo: una página por foto, del ancho de una hoja A4.
+  function pdfDeJpegs(imgs) {
+    var enc = new TextEncoder(), partes = [], offs = [], largo = 0;
+    var push = function (d) { var b = typeof d === 'string' ? enc.encode(d) : d; partes.push(b); largo += b.length; };
+    var obj = function (n, cuerpo) { offs[n] = largo; push(n + ' 0 obj\n'); if (typeof cuerpo === 'string') push(cuerpo); else cuerpo(); push('\nendobj\n'); };
+    push('%PDF-1.4\n');
+    var kids = imgs.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Kids [' + kids + '] /Count ' + imgs.length + ' >>');
+    imgs.forEach(function (im, i) {
+      var p = 3 + i * 3, W = 595, H = Math.max(1, Math.round(595 * im.h / im.w));
+      obj(p, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im' + i + ' ' + (p + 1) + ' 0 R >> >> /Contents ' + (p + 2) + ' 0 R >>');
+      obj(p + 1, function () {
+        push('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bytes.length + ' >>\nstream\n');
+        push(im.bytes); push('\nendstream');
+      });
+      var cs = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im' + i + ' Do Q';
+      obj(p + 2, '<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream');
+    });
+    var total = 3 + imgs.length * 3, xref = largo, t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+    for (var k = 1; k < total; k++) t += String(offs[k]).padStart(10, '0') + ' 00000 n \n';
+    push(t + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    return new Blob(partes, { type: 'application/pdf' });
+  }
+
+  function subirAlCardex(d) {
+    var ids = (d._fotos || []).map(function (id) { return 'foto_' + id; });
+    if (!ids.length) {
+      abrir('<h3>Este check-in no tiene fotos guardadas</h3><p>Pasa solo con los check-ins tomados después de actualizar la ' +
+        'Bitácora y el Apps Script. Los anteriores se suben a mano como siempre.</p>').dataset.cardex = 1;
+      return;
+    }
+    abrir('<h3>Armando el PDF…</h3>').dataset.cardex = 1;
+    chrome.storage.local.get(ids, async function (r) {
+      try {
+        var fotos = ids.map(function (k) { return r[k]; }).filter(Boolean);
+        if (fotos.length < ids.length) throw new Error('Las fotos todavía no llegan de la Bitácora. Déjala abierta en Check-in → ' +
+          'Por pasar a NH hasta que diga "fotos listas" y vuelve a intentar.');
+        var imgs = [];
+        for (var i = 0; i < fotos.length; i++) imgs.push(await aJpeg(fotos[i]));
+        var pdf = pdfDeJpegs(imgs);
+        var nombre = nombreArchivo(d);
+        var bytes = await pdf.arrayBuffer();
+        abrir('<h3>Subiendo ' + esc(nombre) + '…</h3><p>No toques la pantalla unos segundos.</p>').dataset.cardex = 1;
+        var res = await new Promise(function (ok) {
+          var fin = setTimeout(function () { window.removeEventListener('message', oir); ok({ error: 'NewHotel no respondió.' }); }, 15000);
+          function oir(e) {
+            if (e.source !== window || !e.data || e.data.tipo !== 'ci-subir-pdf-r') return;
+            clearTimeout(fin); window.removeEventListener('message', oir); ok(e.data.r || {});
+          }
+          window.addEventListener('message', oir);
+          window.postMessage({ tipo: 'ci-subir-pdf', nombre: nombre, bytes: bytes }, location.origin);
+        });
+        if (res.error) throw new Error(res.error);
+        abrir('<h3 class="ci-ok">PDF subido: ' + esc(nombre) + '</h3>' +
+          (res.sinConfirmar ? '<p>No vi la fila nueva todavía: revisa la lista de Documentos.</p>' : '') +
+          '<p><b>Revisa y presiona Guardar</b> arriba a la derecha.</p>').dataset.cardex = 1;
+      } catch (e) {
+        abrir('<h3>No se pudo subir</h3><p class="ci-mal">' + esc(e.message) + '</p>').dataset.cardex = 1;
+      }
+    });
+  }
+
+  btnC.onclick = function () {
+    if (panel) { cerrar(); return; }
+    chrome.storage.local.get(['ultimo', 'cola'], function (r) {
+      var lista = [];
+      var vigente = function (x) { return x && Date.now() - x.hora < VIGENCIA_MS; };
+      if (vigente(r.ultimo)) lista.push({ datos: r.ultimo.datos, titulo: 'El último que llenaste', top: true });
+      if (vigente(r.cola)) r.cola.checkins.forEach(function (ci) {
+        ci.huespedes.forEach(function (h) { lista.push({ datos: h.datos, titulo: h.titulo }); });
+      });
+      var vistos = {};
+      lista = lista.filter(function (o) { var k = JSON.stringify(o.datos); if (vistos[k]) return false; vistos[k] = 1; return true; });
+      // El nombre del Cardex abierto pone primero a ese huésped
+      var ap = document.querySelector('input#lastName');
+      var apN = ap ? norm(ap.value) : '';
+      lista.sort(function (a, b) {
+        var pa = (a.top ? 2 : 0) + (apN && norm(a.datos.primer_apellido) === apN ? 4 : 0);
+        var pb = (b.top ? 2 : 0) + (apN && norm(b.datos.primer_apellido) === apN ? 4 : 0);
+        return pb - pa;
+      });
+      if (!lista.length) {
+        abrir('<h3>No hay check-ins</h3><p>Llena primero la ficha con "Llenar desde check-in" o deja abierta la Bitácora en ' +
+          'Por pasar a NH.</p>').dataset.cardex = 1;
+        return;
+      }
+      var html = '<h3>¿De quién es este documento?</h3>';
+      lista.forEach(function (o, n) {
+        var d = o.datos || {};
+        html += '<button class="ci-item' + (n === 0 ? ' ci-top' : '') + '" data-n="' + n + '"><b>' + esc(nombreArchivo(d)) +
+          '</b><br><small>' + esc(o.titulo || '') + ' · ' + ((d._fotos || []).length) + ' foto(s)</small></button>';
+      });
+      var p = abrir(html); p.dataset.cardex = 1;
+      Array.prototype.forEach.call(p.querySelectorAll('.ci-item'), function (b) {
+        b.onclick = function () { subirAlCardex(lista[Number(b.dataset.n)].datos); };
+      });
+    });
+  };
+
   function llenar(d) {
     abrir('<h3>Llenando la ficha…</h3><p>No toques la pantalla unos segundos.</p>');
     window.CheckinNH.llenar(d).then(function (r) {
       chrome.storage.local.remove('pendiente');
+      // Queda recordado para subir su documento en el Cardex
+      chrome.storage.local.set({ ultimo: { datos: d, hora: Date.now() } });
       var html = '<h3 class="ci-ok">Listo: ' + r.ok.length + ' campos llenos</h3>';
       if (r.fallos.length) html += '<p class="ci-mal">Revisa a mano: ' + esc(r.fallos.join(', ')) + '</p>';
-      html += '<p><b>Revisa todo y presiona Guardar.</b> Luego márcalo "Ya está en NH" en la Bitácora.</p>';
+      html += '<p><b>Revisa todo y presiona Guardar.</b> Para subir el PDF del documento, abre <b>Cardex</b> (abajo en la ficha) ' +
+        'y toca "Subir documento del check-in". Luego márcalo "Ya está en NH" en la Bitácora.</p>';
       abrir(html);
     }).catch(function (e) {
       abrir('<h3>No se pudo</h3><p class="ci-mal">' + esc(e.message) + '</p>');

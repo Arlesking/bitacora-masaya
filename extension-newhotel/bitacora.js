@@ -36,7 +36,12 @@
   function huespedesDe(tarjeta) {
     var lista = [], actual = null;
     Array.prototype.forEach.call(tarjeta.querySelectorAll('p.ci-quien, .ci-fila'), function (el) {
-      if (el.matches('p.ci-quien')) { actual = { titulo: el.textContent.trim(), p: el, datos: {} }; lista.push(actual); return; }
+      if (el.matches('p.ci-quien')) {
+        var fotos = [];
+        try { fotos = JSON.parse(el.getAttribute('data-fotos') || '[]'); } catch (e) { fotos = []; }
+        actual = { titulo: el.textContent.trim(), p: el, datos: { _fotos: Array.isArray(fotos) ? fotos.slice(0, 4) : [] } };
+        lista.push(actual); return;
+      }
       if (!actual) return;
       var k = el.querySelector('b'), b = el.querySelector('[data-copiar]');
       var clave = k && CLAVES[sinTildes(k.textContent)];
@@ -85,11 +90,73 @@
       if (hs.length) cola.push({ id: b.getAttribute('data-copiar-todo'), habitacion: (hs[0].datos.habitacion || ''), huespedes: hs });
     });
     var n = cola.reduce(function (s, c) { return s + c.huespedes.length; }, 0);
+    traerFotos(cola);
     var txt = JSON.stringify(cola);
     if (txt === ultima && Date.now() - guardado < 30000) return n;
     ultima = txt; guardado = Date.now();
     chrome.storage.local.set({ cola: { hora: Date.now(), checkins: cola } });
     return n;
+  }
+
+  // ---- Fotos para el PDF del Cardex ----
+  // La página de la Bitácora las pide al Apps Script (con la sesión de quien está conectado)
+  // y aquí se guardan en este Chrome, para que NewHotel arme el PDF sin esperar.
+  var pidiendo = false, fallo = '', falloHora = 0, fotosListas = 0, ultimasIds = [], conocidas = {};
+  // Cada 10 minutos borra las fotos que ya no están en la lista y tienen más de 6 horas.
+  setInterval(function () {
+    try {
+      chrome.storage.local.get(null, function (todo) {
+        var viejas = Object.keys(todo).filter(function (k) {
+          return k.indexOf('foto_') === 0 && ultimasIds.indexOf(k) === -1 && Date.now() - (todo[k].hora || 0) > 6 * 3600 * 1000;
+        });
+        if (viejas.length) { chrome.storage.local.remove(viejas); viejas.forEach(function (k) { delete conocidas[k]; }); }
+      });
+    } catch (e) { /* extensión desconectada */ }
+  }, 10 * 60 * 1000);
+  function pedirFoto(id) {
+    return new Promise(function (ok) {
+      var fin = setTimeout(function () { window.removeEventListener('message', oir); ok({ error: 'La Bitácora no respondió.' }); }, 45000);
+      function oir(e) {
+        var d = e.data;
+        if (e.source !== window || !d || d.tipo !== 'ci-foto' || d.id !== id) return;
+        clearTimeout(fin); window.removeEventListener('message', oir); ok(d);
+      }
+      window.addEventListener('message', oir);
+      window.postMessage({ tipo: 'ci-foto-pedir', id: id }, location.origin);
+    });
+  }
+  function traerFotos(cola) {
+    if (pidiendo || (fallo && Date.now() - falloHora < 10 * 60 * 1000)) return;
+    var ids = [];
+    cola.forEach(function (c) { c.huespedes.forEach(function (h) { (h.datos._fotos || []).forEach(function (id) { ids.push('foto_' + id); }); }); });
+    ultimasIds = ids;
+    var dudosas = ids.filter(function (k) { return !conocidas[k]; });
+    fotosListas = ids.length - dudosas.length;
+    if (!dudosas.length) return;
+    pidiendo = true;
+    chrome.storage.local.get(dudosas, function (todo) {
+      pidiendo = false;
+      dudosas.forEach(function (k) { if (todo[k]) conocidas[k] = 1; });
+      fotosListas = ids.filter(function (k) { return conocidas[k]; }).length;
+      var falta = ids.filter(function (k) { return !conocidas[k]; });
+      if (!falta.length) return;
+      pidiendo = true;
+      (async function () {
+        for (var i = 0; i < falta.length; i++) {
+          var id = falta[i].slice(5);
+          var r = await pedirFoto(id);
+          if (r.error || !r.base64) {
+            fallo = /no v[aá]lida/i.test(r.error || '') ? 'falta actualizar el Apps Script' : (r.error || 'sin foto');
+            falloHora = Date.now(); break;
+          }
+          fallo = '';
+          var o = {}; o[falta[i]] = { mime: r.mime, base64: r.base64, hora: Date.now() };
+          await new Promise(function (ok) { chrome.storage.local.set(o, ok); });
+          conocidas[falta[i]] = 1; fotosListas++;
+        }
+        pidiendo = false;
+      })();
+    });
   }
 
   // Aviso junto a "Actualizar": dice si la extensión está conectada y cuántos huéspedes pasó.
@@ -108,7 +175,9 @@
     var ok = conectada();
     e.style.background = ok ? '#e3f3e8' : '#fde7e5';
     e.style.color = ok ? '#1c7c3c' : '#b3261e';
-    e.textContent = ok ? 'Extensión de NewHotel conectada · ' + n + (n === 1 ? ' huésped listo' : ' huéspedes listos')
+    e.textContent = ok ? 'Extensión de NewHotel conectada · ' + n + (n === 1 ? ' huésped listo' : ' huéspedes listos') +
+                         (fotosListas ? ' · ' + fotosListas + (fotosListas === 1 ? ' foto lista' : ' fotos listas') : '') +
+                         (fallo ? ' · fotos: ' + fallo : '')
                        : 'La extensión se desconectó: recarga esta página (F5)';
   }
 
