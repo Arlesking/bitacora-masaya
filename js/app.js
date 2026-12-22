@@ -3473,7 +3473,7 @@ async function vCheckin() {
         variantes.find((v) => v.giro === r2.giro).archivos.forEach((x) => { h.archivos[x.lado] = x._a; });
         h.aviso = "La foto estaba de lado: la giré y la volví a leer.";
       } else h.aviso = r.aviso || "";
-    } catch { h.aviso = r.aviso || ""; }
+    } catch (err) { h.aviso = [r.aviso, "No se pudo probar la foto girada: " + err.message].filter(Boolean).join(" "); }
   }
   async function leer(i) {
     const h = CI.huespedes[i];
@@ -3485,7 +3485,9 @@ async function vCheckin() {
       h.leido = true; h.aviso = r.aviso || "";
       h.fotos = Array.isArray(r.fotos) ? r.fotos.slice(0, 4) : [];
       if (r.campos) h.campos = r.campos;
-      await probarGirada(h, r);
+      // La versión nueva del Apps Script siempre devuelve "fotos": si no llega, se está usando la anterior
+      if (!Array.isArray(r.fotos)) h.aviso = [h.aviso, "Ojo: el Apps Script publicado es la versión anterior. Falta Implementar → Gestionar implementaciones → lápiz → Nueva versión."].filter(Boolean).join(" ");
+      else await probarGirada(h, r);
     } catch (err) { h.aviso = err.message; }
     h.leyendo = false;
     if (ahi() && !CI.huesped) pintar();
