@@ -133,8 +133,10 @@
     if (panel) { cerrar(); return; }
     opciones(function (l) {
       if (!l.length) {
-        abrir('<h3>No hay check-ins por pasar</h3><p>Deja abierta la Bitácora en este Chrome, en Check-in → ' +
-          '<b>Por pasar a NH</b>. Lo que llegue del celular aparece aquí solo.</p>');
+        abrir('<h3>No veo check-ins de la Bitácora</h3><p>Abre la Bitácora en este mismo Chrome, en Check-in → ' +
+          '<b>Por pasar a NH</b>. Junto al botón Actualizar debe decir <b>"Extensión de NewHotel conectada"</b>.</p>' +
+          '<p>Si no lo dice, o dice que se desconectó, recarga la Bitácora (F5). Pasa siempre después de instalar o ' +
+          'actualizar la extensión.</p>');
         return;
       }
       var html = '<h3>¿De quién es esta ficha?</h3>';
@@ -157,8 +159,7 @@
       chrome.storage.local.remove('pendiente');
       var html = '<h3 class="ci-ok">Listo: ' + r.ok.length + ' campos llenos</h3>';
       if (r.fallos.length) html += '<p class="ci-mal">Revisa a mano: ' + esc(r.fallos.join(', ')) + '</p>';
-      html += '<p>Falta: ciudad y provincia en Información &gt; Personal, copiar Personal a Fiscal y el teléfono.</p>' +
-        '<p><b>Revisa todo y presiona Guardar.</b> Luego márcalo "Ya está en NH" en la Bitácora.</p>';
+      html += '<p><b>Revisa todo y presiona Guardar.</b> Luego márcalo "Ya está en NH" en la Bitácora.</p>';
       abrir(html);
     }).catch(function (e) {
       abrir('<h3>No se pudo</h3><p class="ci-mal">' + esc(e.message) + '</p>');
