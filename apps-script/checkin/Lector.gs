@@ -97,8 +97,13 @@ function interpretarDocumento_(textos) {
     c.dudas = c.dudas.concat(mrz.dudas || []);
   }
 
-  // 2) Cédula colombiana (amarilla): los datos van ENCIMA de cada rótulo
-  if (!mrz || c.pais_emisor === 'COLOMBIA') leerCedulaAmarilla_(lineas, plano, c);
+  // 2) Pasaporte sin MRZ legible (la foto la cortó o el OCR no la leyó): se lee la parte impresa,
+  //    donde cada rótulo trilingüe ("Surname/Nom/Apellidos") tiene el dato en las líneas siguientes.
+  var esPas = c.tipo_documento === 'PASAPORTE' || (mrz && mrz.esPasaporte);
+  if (esPas) leerPasaporteVisual_(lineas, c);
+
+  // 3) Cédula colombiana (amarilla): los datos van ENCIMA de cada rótulo
+  if ((!mrz && !esPas) || c.pais_emisor === 'COLOMBIA') leerCedulaAmarilla_(lineas, plano, c);
 
   // NUIP de la cédula digital (en la MRZ el número puede ser el de la tarjeta)
   var nuip = plano.match(/NUIP[^\d]{0,6}([\d.\s]{8,16})/);
@@ -125,9 +130,23 @@ function interpretarDocumento_(textos) {
 /* ---- MRZ ---- */
 
 function leerMRZ_(lineas) {
-  var cand = lineas.map(function (l) {
-    return l.replace(/[«‹]/g, '<').replace(/\s/g, '').toUpperCase();
-  }).filter(function (l) { return /^[A-Z0-9<]{28,46}$/.test(l) && l.indexOf('<') !== -1; });
+  var limpia = function (l) {
+    // El OCR suele leer "<" como «, ‹, (, [, { o K/C en las series largas de relleno
+    var x = l.replace(/[«‹<(\[{]/g, '<').replace(/\s/g, '').toUpperCase();
+    var aRelleno = function (m) { return m.replace(/[KC]/g, '<'); };
+    x = x.replace(/[KC]{3,}$/g, aRelleno).replace(/<[KC]{3,}|[KC]{3,}</g, aRelleno).replace(/<[KC]{1,2}</g, aRelleno);
+    return x;
+  };
+  var cand = [];
+  lineas.map(limpia).forEach(function (l) {
+    if (!/^[A-Z0-9<]+$/.test(l) || l.indexOf('<') === -1) return;
+    // Las dos líneas del pasaporte a veces salen pegadas en una sola
+    if (l.length >= 84 && l.length <= 92 && /^P/.test(l)) { var m = Math.round(l.length / 2); cand.push(l.substr(0, m), l.substr(m)); return; }
+    if (l.length >= 28 && l.length <= 46) cand.push(l);
+    else if (l.length >= 10 && cand.length && cand[cand.length - 1].length < 42 && /^P/.test(cand[cand.length - 1])) {
+      cand[cand.length - 1] += l;  // línea partida en dos
+    }
+  });
 
   // TD3 (pasaporte): 2 líneas de 44
   for (var i = 0; i < cand.length - 1; i++) {
@@ -202,6 +221,107 @@ function fechaMRZ_(s, esNacimiento) {
   var yy = Number(s.substr(0, 2)), anioActual = new Date().getFullYear() % 100;
   var siglo = esNacimiento ? (yy > anioActual ? 1900 : 2000) : 2000;
   return s.substr(4, 2) + '/' + s.substr(2, 2) + '/' + (siglo + yy);
+}
+
+/* ---- Pasaporte: zona impresa ---- */
+
+// Microtexto del fondo de algunos pasaportes que el OCR lee como palabras ("UNITED STATES OF AMERICA" repetido).
+var RUIDO_PAS_ = /AMERIC|UNITED|STATES|UNICAU|CAUNIT|RICAUN|PLURIBUS|UNUM|MERICA|REPUBLI|PASAPORTE|PASSPORT|PASSEPORT/;
+var MES_PAS_ = { JAN: 1, ENE: 1, JANV: 1, FEB: 2, FEV: 2, FEVR: 2, MAR: 3, MARS: 3, MRZ: 3, APR: 4, ABR: 4, AVR: 4, AVRIL: 4,
+  MAY: 5, MAI: 5, JUN: 6, JUIN: 6, JUL: 7, JUIL: 7, AUG: 8, AGO: 8, AOU: 8, AOUT: 8, SEP: 9, SET: 9, SEPT: 9,
+  OCT: 10, OKT: 10, NOV: 11, DEC: 12, DIC: 12, DEZ: 12 };
+
+function fechaPas_(t) {
+  var m = String(t || '').match(/\b(\d{1,2})\s*[\-\/.]?\s*([A-Z]{3,5})(?:\s*\/\s*[A-Z]{3,5})?\s*[\-\/.]?\s*(\d{4})\b/);
+  if (m && MES_PAS_[m[2]]) return dos_(m[1]) + '/' + dos_(MES_PAS_[m[2]]) + '/' + m[3];
+  m = String(t || '').match(/\b(\d{2})[.\/\-](\d{2})[.\/\-](\d{4})\b/);
+  return m ? m[1] + '/' + m[2] + '/' + m[3] : '';
+}
+
+// Índice del rótulo y hasta dónde buscar su dato (el siguiente rótulo conocido).
+var ROT_PAS_ = {
+  apellido: /SURNAME|APELLIDO|\bNOM\b|NAAM|COGNOME|NACHNAME/,
+  nombres: /GIVEN NAMES?|PRENOMS?|NOMBRES?|VORNAME|NOMI\b/,
+  numero: /PASSPORT N|PASAPORTE N|PASSEPORT N|NO\. DE PASAPORTE|DOCUMENT N/,
+  nacionalidad: /NATIONALIT|NACIONALIDAD|STAATSANG/,
+  nacimiento: /DATE OF BIRTH|FECHA DE NACIMIENTO|DATE DE NAISSANCE|GEBURTSTAG/,
+  sexo: /\bSEX\b|SEXE|SEXO|GESCHLECHT/,
+  lugar: /PLACE OF BIRTH|LUGAR DE NACIMIENTO|LIEU DE NAISSANCE|GEBURTSORT/,
+  expedicion: /DATE OF ISSUE|FECHA DE EXPEDICION|DATE DE DELIVRANCE|AUSSTELLUNG/,
+  vencimiento: /DATE OF EXPIR|FECHA DE CADUCIDAD|FECHA DE VENCIMIENTO|DATE D.EXPIRATION|GULTIG/,
+  autoridad: /AUTHORITY|AUTORIDAD|AUTORITE|BEHORDE/,
+  codigo: /\bCODE\b|CODIGO|CODE\/|KODE/,
+  tipo: /\bTYPE\b|\bTIPO\b/
+};
+function esRotuloPas_(l) {
+  return Object.keys(ROT_PAS_).some(function (k) { return ROT_PAS_[k].test(l); });
+}
+// Las líneas que siguen al rótulo, hasta el próximo rótulo (máximo 4), sin el texto del rótulo mismo.
+function trasRotulo_(lineas, re) {
+  var i = indice_(lineas, re);
+  if (i === -1) return [];
+  var out = [];
+  var mismo = lineas[i].replace(/^.*?(\d{1,2}\s*[A-Z]{3}.*)$/, '$1');   // fecha en la misma línea del rótulo
+  if (mismo !== lineas[i]) out.push(mismo);
+  for (var k = i + 1; k < lineas.length && out.length < 4; k++) {
+    if (esRotuloPas_(lineas[k])) break;
+    out.push(lineas[k]);
+  }
+  return out;
+}
+function sinRuido_(l) {
+  return l.split(' ').filter(function (p) { return p && !RUIDO_PAS_.test(p); }).join(' ');
+}
+
+function leerPasaporteVisual_(lineas, c) {
+  var nombreDe = function (re) {
+    var opciones = trasRotulo_(lineas, re).map(sinRuido_).filter(function (l) { return /^[A-ZÑ][A-ZÑ\s\-']{1,50}$/.test(l); });
+    return opciones.length ? limpiarLetras_(opciones[0]) : '';
+  };
+  if (!c.primer_apellido) {
+    var ape = nombreDe(ROT_PAS_.apellido);
+    if (ape) {
+      var p = ape.split(' ');
+      var sufijo = /^(JR|SR|II|III|IV)$/.test(p[p.length - 1]) && p.length > 1;
+      c.primer_apellido = sufijo ? p.slice(0, 2).join(' ') : p[0];
+      c.segundo_apellido = sufijo ? p.slice(2).join(' ') : p.slice(1).join(' ');
+    }
+  }
+  if (!c.nombres) c.nombres = nombreDe(ROT_PAS_.nombres);
+
+  var fechaDe = function (re) {
+    var ls = trasRotulo_(lineas, re);
+    for (var i = 0; i < ls.length; i++) { var f = fechaPas_(ls[i]); if (f) return f; }
+    return '';
+  };
+  if (!c.fecha_nacimiento) c.fecha_nacimiento = fechaDe(ROT_PAS_.nacimiento);
+  if (!c.fecha_expedicion) c.fecha_expedicion = fechaDe(ROT_PAS_.expedicion);
+  if (!c.fecha_vencimiento) c.fecha_vencimiento = fechaDe(ROT_PAS_.vencimiento);
+
+  if (!c.sexo) {
+    var sx = trasRotulo_(lineas, ROT_PAS_.sexo).map(function (l) { return l.match(/^([MF])(\s*\/\s*[MF])?$/); }).filter(Boolean)[0];
+    if (sx) c.sexo = sx[1];
+  }
+  if (!c.lugar_nacimiento) {
+    var lug = trasRotulo_(lineas, ROT_PAS_.lugar).filter(function (l) { return /^[A-ZÑ][A-ZÑ\s.,\-()]{2,60}$/.test(l); })[0];
+    if (lug) c.lugar_nacimiento = lug.replace(/\s+/g, ' ').trim();
+  }
+
+  // País: el código de 3 letras (Code/Código) o el nombre del país en Nacionalidad
+  var cod = trasRotulo_(lineas, ROT_PAS_.codigo).map(function (l) { return l.trim(); }).filter(function (l) { return /^[A-Z]{3}$/.test(l) && PAISES_[l]; })[0] ||
+            lineas.filter(function (l) { return /^[A-Z]{3}$/.test(l) && PAISES_[l]; })[0];
+  if (cod) {
+    if (!c.pais_emisor) c.pais_emisor = PAISES_[cod];
+    if (!c.nacionalidad) c.nacionalidad = PAISES_[cod];
+  }
+
+  // Número: después del rótulo, o el primer código tipo pasaporte del texto (letras y dígitos, 6 a 9)
+  if (!c.numero_documento) {
+    var esNum = function (l) { var t = l.replace(/\s/g, ''); return /^[A-Z0-9]{6,9}$/.test(t) && /\d{5}/.test(t) && !fechaPas_(l) ? t : ''; };
+    var n = trasRotulo_(lineas, ROT_PAS_.numero).map(esNum).filter(Boolean)[0] || lineas.map(esNum).filter(Boolean)[0];
+    if (n) c.numero_documento = n;
+  }
+  if (!c.tipo_documento) c.tipo_documento = 'PASAPORTE';
 }
 
 /* ---- Cédula amarilla ---- */
