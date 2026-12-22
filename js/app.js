@@ -691,6 +691,7 @@ async function vElegirHotel() {
 // Cerrar sesión borra todo de este celular: la sesión, el PIN para entrar sin señal y los datos guardados.
 // Lo que quedó por enviar no se borra: sale cuando esa persona vuelva a entrar con señal.
 async function salir() {
+  await borrarBorradores().catch(() => {});
   guardar("actividad", null); guardar("bloqueada", null); guardar("pin_local", null);
   const { error } = await sb.auth.signOut();
   if (error) { try { localStorage.removeItem(sb.auth.storageKey); } catch { /* sin almacenamiento */ } }
@@ -3156,6 +3157,38 @@ const huespedNuevo = () => ({ archivos: { frente: null, reverso: null }, campos:
 const checkinNuevo = (pestana) => ({ hotel: S.hotel.id, pestana, habitacion: "", otra: false, correo: "", whatsapp: "", autoriza: false,
   huesped: false, enviando: false, huespedes: [huespedNuevo()] });
 function borrarCheckin() { cerrarCamara(); CI = null; ciLista = null; CI_LOTE = null; document.body.classList.remove("modo-huesped"); }
+// Borrador del check-in en este celular (pedido de Andrew, 22/12/2026): si la Bitácora se bloquea por
+// los minutos sin uso, se recarga o se cierra, al volver a entrar siguen las fotos y lo ya leído.
+// Es por persona y hotel; se borra al enviar, al descartar, al cerrar sesión o a las 12 horas.
+const CI_BORRADOR_H = 12;
+const claveBorrador = (hotel) => (S.user ? `ci-borrador:${S.user.id}:${hotel}` : null);
+let ciTimerBorrador = null;
+function guardarBorrador() {
+  const k = CI && claveBorrador(CI.hotel);
+  if (!k) return;
+  const lote = CI_LOTE && CI_LOTE.hotel === CI.hotel && CI_LOTE.fotos.length ? CI_LOTE : null;
+  const hay = lote || CI.habitacion || CI.huespedes.some((h) => h.archivos.frente || h.archivos.reverso || h.leido);
+  const foto = hay ? { hora: Date.now(), lote, fecha: ciFecha.puesta ? { ...ciFecha } : null,
+    ci: { ...CI, enviando: false, huesped: false, huespedes: CI.huespedes.map((h) => ({ ...h, leyendo: false })) } } : null;
+  clearTimeout(ciTimerBorrador);
+  ciTimerBorrador = setTimeout(() => {
+    (foto ? fotoLocal("guardar", k, foto) : fotoLocal("borrar", k)).catch(() => { /* sin espacio: queda solo en memoria */ });
+  }, 500);
+}
+async function leerBorrador(hotel) {
+  const k = claveBorrador(hotel);
+  if (!k) return null;
+  const b = await fotoLocal("leer", k);
+  if (!b?.ci) return null;
+  if (Date.now() - b.hora > CI_BORRADOR_H * 3600000) { fotoLocal("borrar", k); return null; }
+  return b;
+}
+async function borrarBorradores() {
+  clearTimeout(ciTimerBorrador);
+  if (!S.user) return;
+  for (const h of S.membresias ?? []) { const id = h.hotel_id ?? h.hotel?.id ?? h.id; if (id) await fotoLocal("borrar", claveBorrador(id)); }
+  if (S.hotel?.id) await fotoLocal("borrar", claveBorrador(S.hotel.id));
+}
 const usaCheckin = () => !!CHECKIN_URL && usaModulo("checkin");
 
 // La extensión de Chrome de NewHotel pide aquí las fotos de un huésped (para el PDF del Cardex).
@@ -3248,7 +3281,15 @@ async function vCheckin() {
   if (!CHECKIN_URL) throw new Error("El check-in todavía no está instalado.");
   if (!usaCheckin()) throw new Error("El check-in es para Recepción y no está activo para ti en este hotel.");
   // En el PC se abre en la lista para copiar; en el celular, en tomar el documento
-  if (!CI || CI.hotel !== S.hotel.id) CI = checkinNuevo(matchMedia("(min-width: 800px)").matches ? "nh" : "tomar");
+  if (!CI || CI.hotel !== S.hotel.id) {
+    const b = await leerBorrador(S.hotel.id).catch(() => null);
+    if (b) {
+      CI = b.ci;
+      if (b.lote) CI_LOTE = b.lote;
+      if (b.fecha) ciFecha = b.fecha;
+      setTimeout(() => aviso("Retomé el check-in que quedó a medias."), 0);
+    } else CI = checkinNuevo(matchMedia("(min-width: 800px)").matches ? "nh" : "tomar");
+  }
   if (!ciLista || ciLista.hotel !== S.hotel.id) ciLista = { hotel: S.hotel.id, checkins: null, error: "", cargando: false };
   document.body.classList.toggle("modo-huesped", CI.huesped);
   const lista = HABITACIONES[S.hotel.id] ?? [];
@@ -3427,7 +3468,7 @@ async function vCheckin() {
 
   const pintar = () => {
     document.body.classList.toggle("modo-huesped", CI.huesped);
-    raiz.innerHTML = CI.huesped ? modoHuesped() : `<h1>Check-in</h1>${pestanas()}${CI.pestana === "nh" ? porPasar() : tomar()}`;
+    raiz.innerHTML = CI.huesped ? modoHuesped() : `<h1>Check-in</h1>${pestanas()}${CI.pestana === "nh" ? porPasar() : tomar()}`;    guardarBorrador();
   };
   const copiar = async (t) => {
     try { await navigator.clipboard.writeText(t); aviso("Copiado."); } catch { aviso("No se pudo copiar. Mantén presionado el texto para copiarlo.", true); }
@@ -3529,6 +3570,7 @@ async function vCheckin() {
     else if (t.id === "ci-lote-hab" && CI_LOTE) CI_LOTE.hab = MAY(t.value);
     else if (t.id === "ci-correo" || t.id === "ci-r-correo") CI.correo = t.value;
     else if (t.id === "ci-wa" || t.id === "ci-r-wa") CI.whatsapp = t.value;
+    guardarBorrador();
   });
   raiz.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b || !CI) return;
