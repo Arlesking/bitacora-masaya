@@ -123,12 +123,13 @@ function leerDocumento_(p, hotel) {
     return resultado;
   }
 
-  // Renombra las fotos como ya lo hace recepción: "JUAN PEREZ CY5 - frente.jpg"
+  // Renombra las fotos: primero la habitación y luego el huésped (pedido de Andrew, 22/12/2026):
+  // "CY5 - JUAN PEREZ - frente.jpg". Cada huésped queda con sus propias fotos.
   var nombre = [resultado.campos.nombres, resultado.campos.primer_apellido].join(' ').trim().toUpperCase();
   if (nombre) {
     fotos.forEach(function (f) {
       try {
-        DriveApp.getFileById(f.id).setName(limpiarTexto_(nombre, 60) + ' ' + habitacion + ' - ' + f.lado + f.ext);
+        DriveApp.getFileById(f.id).setName(habitacion + ' - ' + limpiarTexto_(nombre, 60) + ' - ' + f.lado + f.ext);
       } catch (e) { /* si no se puede renombrar, queda el nombre provisional */ }
     });
   }
