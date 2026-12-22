@@ -183,32 +183,45 @@
     return { bytes: new Uint8Array(await j.arrayBuffer()), w: bmp.width, h: bmp.height };
   }
 
-  // PDF sencillo: una página por foto, del ancho de una hoja A4.
+  // PDF de UNA sola hoja A4 con todas las fotos del huésped una debajo de otra
+  // (frente arriba, reverso abajo), como una fotocopia. Pedido de Andrew, 22/12/2026.
   function pdfDeJpegs(imgs) {
     var enc = new TextEncoder(), partes = [], offs = [], largo = 0;
     var push = function (d) { var b = typeof d === 'string' ? enc.encode(d) : d; partes.push(b); largo += b.length; };
     var obj = function (n, cuerpo) { offs[n] = largo; push(n + ' 0 obj\n'); if (typeof cuerpo === 'string') push(cuerpo); else cuerpo(); push('\nendobj\n'); };
-    push('%PDF-1.4\n');
-    var kids = imgs.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ');
-    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
-    obj(2, '<< /Type /Pages /Kids [' + kids + '] /Count ' + imgs.length + ' >>');
+    var W = 595, H = 842, M = 28, G = 18;
+    // Ancho común que hace caber todas las fotos en la hoja
+    var anchoMax = W - 2 * M, altoMax = H - 2 * M - G * (imgs.length - 1);
+    var proporciones = imgs.reduce(function (t, im) { return t + im.h / im.w; }, 0);
+    var ancho = Math.min(anchoMax, altoMax / proporciones);
+    var y = H - M, dibujo = '', recursos = '';
     imgs.forEach(function (im, i) {
-      var p = 3 + i * 3, W = 595, H = Math.max(1, Math.round(595 * im.h / im.w));
-      obj(p, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im' + i + ' ' + (p + 1) + ' 0 R >> >> /Contents ' + (p + 2) + ' 0 R >>');
-      obj(p + 1, function () {
+      var alto = ancho * im.h / im.w, x = (W - ancho) / 2;
+      y -= alto;
+      dibujo += 'q ' + ancho.toFixed(2) + ' 0 0 ' + alto.toFixed(2) + ' ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' cm /Im' + i + ' Do Q\n';
+      recursos += '/Im' + i + ' ' + (5 + i) + ' 0 R ';
+      y -= G;
+    });
+    push('%PDF-1.4\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << ' + recursos + '>> >> /Contents 4 0 R >>');
+    obj(4, '<< /Length ' + dibujo.length + ' >>\nstream\n' + dibujo + 'endstream');
+    imgs.forEach(function (im, i) {
+      obj(5 + i, function () {
         push('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bytes.length + ' >>\nstream\n');
         push(im.bytes); push('\nendstream');
       });
-      var cs = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im' + i + ' Do Q';
-      obj(p + 2, '<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream');
     });
-    var total = 3 + imgs.length * 3, xref = largo, t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+    var total = 5 + imgs.length, xref = largo, t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
     for (var k = 1; k < total; k++) t += String(offs[k]).padStart(10, '0') + ' 00000 n \n';
     push(t + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
     return new Blob(partes, { type: 'application/pdf' });
   }
 
+  var subiendo = false;
   function subirAlCardex(d) {
+    if (subiendo) return;
     var ids = (d._fotos || []).map(function (id) { return 'foto_' + id; });
     if (!ids.length) {
       abrir('<h3>Este check-in no tiene fotos guardadas</h3><p>Pasa solo con los check-ins tomados después de actualizar la ' +
@@ -216,6 +229,7 @@
       return;
     }
     abrir('<h3>Armando el PDF…</h3>').dataset.cardex = 1;
+    subiendo = true;
     chrome.storage.local.get(ids, async function (r) {
       try {
         var fotos = ids.map(function (k) { return r[k]; }).filter(Boolean);
@@ -242,7 +256,7 @@
           '<p><b>Revisa y presiona Guardar</b> arriba a la derecha.</p>').dataset.cardex = 1;
       } catch (e) {
         abrir('<h3>No se pudo subir</h3><p class="ci-mal">' + esc(e.message) + '</p>').dataset.cardex = 1;
-      }
+      } finally { subiendo = false; }
     });
   }
 
