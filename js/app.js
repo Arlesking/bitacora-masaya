@@ -3656,10 +3656,15 @@ async function vCheckin() {
       CI.enviando = true; pintar();
       try {
         const datos = { habitacion: CI.habitacion, titular: MAY([c.primer_apellido, c.nombres].join(" ")).slice(0, 80), huespedes };
+        // Primero Drive: guarda el .txt y une frente y reverso de cada huésped en un PDF. Así el PC
+        // y la extensión ya reciben el PDF. Si Drive falla, igual se envía con las fotos sueltas.
+        let sinDrive = false;
+        try {
+          const r = await llamarCheckin({ accion: "guardar", ...datos, fecha: fechaCheckin() });
+          (Array.isArray(r?.pdfs) ? r.pdfs : []).forEach((x) => { if (huespedes[x.i] && x.id) huespedes[x.i].fotos = [{ id: x.id, lado: "pdf" }]; });
+        } catch { sinDrive = true; }
         await q(sb.from("checkins").insert({ hotel_id: S.hotel.id, ...datos }));
-        aviso("Enviado. Ya aparece en el PC en “Por pasar a NH”.");
-        // El .txt en Drive es el registro junto a las fotos; si falla, el PC igual ya tiene los datos
-        llamarCheckin({ accion: "guardar", ...datos, fecha: fechaCheckin() }).catch(() => aviso("Enviado al PC, pero no se guardó el .txt en Drive.", true));
+        aviso(sinDrive ? "Enviado al PC, pero no se guardó el registro en Drive." : "Enviado. Ya aparece en el PC en “Por pasar a NH”.", sinDrive);
         CI = checkinNuevo("tomar");
         cargarLista();
         const siguiente = CI_LOTE?.hotel === S.hotel.id ? CI_LOTE.cola[0] : null;

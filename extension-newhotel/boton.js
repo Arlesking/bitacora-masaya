@@ -236,11 +236,17 @@
         var fotos = ids.map(function (k) { return r[k]; }).filter(Boolean);
         if (fotos.length < ids.length) throw new Error('Las fotos todavía no llegan de la Bitácora. Déjala abierta en Check-in → ' +
           'Por pasar a NH hasta que diga "fotos listas" y vuelve a intentar.');
-        var imgs = [];
-        for (var i = 0; i < fotos.length; i++) imgs.push(await aJpeg(fotos[i]));
-        var pdf = pdfDeJpegs(imgs);
-        var nombre = nombreArchivo(d);
-        var bytes = await pdf.arrayBuffer();
+        var nombre = nombreArchivo(d), bytes;
+        if (fotos.length === 1 && /pdf/i.test(fotos[0].mime || '')) {
+          // Desde el 23/12/2026 Drive ya guarda el PDF del huésped (frente y reverso en una hoja): se sube tal cual
+          var bin = atob(fotos[0].base64), u = new Uint8Array(bin.length);
+          for (var j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
+          bytes = u.buffer;
+        } else {
+          var imgs = [];
+          for (var i = 0; i < fotos.length; i++) imgs.push(await aJpeg(fotos[i]));
+          bytes = await pdfDeJpegs(imgs).arrayBuffer();
+        }
         abrir('<h3>Subiendo ' + esc(nombre) + '…</h3><p>No toques la pantalla unos segundos.</p>').dataset.cardex = 1;
         var res = await new Promise(function (ok) {
           var fin = setTimeout(function () { window.removeEventListener('message', oir); ok({ error: 'NewHotel no respondió.' }); }, 15000);
@@ -289,7 +295,7 @@
       lista.forEach(function (o, n) {
         var d = o.datos || {};
         html += '<button class="ci-item' + (n === 0 ? ' ci-top' : '') + '" data-n="' + n + '"><b>' + esc(nombreArchivo(d)) +
-          '</b><br><small>' + esc(o.titulo || '') + ' · ' + ((d._fotos || []).length) + ' foto(s)</small></button>';
+          '</b><br><small>' + esc(o.titulo || '') + '</small></button>';
       });
       var p = abrir(html); p.dataset.cardex = 1;
       Array.prototype.forEach.call(p.querySelectorAll('.ci-item'), function (b) {

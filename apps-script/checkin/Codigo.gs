@@ -158,7 +158,95 @@ function guardar_(p, hotel, usuario) {
   }).join('\n\n') + '\n\nREGISTRADO POR: ' + usuario.nombre + ' · ' + Utilities.formatDate(ahora, CONFIG.zonaHoraria, 'yyyy-MM-dd HH:mm');
   var nombre = habitacion + ' - ' + titular + ' - ' + hora + '.txt';
   carpeta.createFile(nombre, texto, MimeType.PLAIN_TEXT);
-  return { nombre: nombre };
+  // Cada huésped queda en UN PDF con frente y reverso en una hoja (pedido de Andrew, 23/12/2026).
+  // Las fotos sueltas van a la papelera. Si algo falla, quedan las fotos como estaban.
+  var pdfs = [];
+  huespedes.forEach(function (h, i) {
+    try {
+      var id = pdfDelHuesped_(h.fotos, hotel);
+      if (id) pdfs.push({ i: i, id: id });
+    } catch (e) { /* quedan las fotos sueltas */ }
+  });
+  return { nombre: nombre, pdfs: pdfs };
+}
+
+/** Une las fotos de un huésped en un PDF de una hoja, lo guarda junto a ellas y manda las fotos a la papelera. */
+function pdfDelHuesped_(fotos, hotel) {
+  var ids = (fotos || []).slice(0, 4).map(function (f) { return String((f && f.id) || ''); }).filter(Boolean);
+  if (!ids.length) return null;
+  var archivos = ids.map(function (id) { return DriveApp.getFileById(id); });
+  var imgs = [];
+  for (var i = 0; i < archivos.length; i++) {
+    if (!dentroDe_(archivos[i], hotel.carpetaRaizId, 4)) return null;
+    var blob = archivos[i].getBlob();
+    if (!/jpe?g/i.test(blob.getContentType())) return null;   // un PDF subido se deja como vino
+    var bytes = blob.getBytes();
+    var m = medidasJpeg_(bytes);
+    if (!m || (m.c !== 1 && m.c !== 3)) return null;
+    imgs.push({ bytes: bytes, w: m.w, h: m.h, gris: m.c === 1 });
+  }
+  var nombre = archivos[0].getName().replace(/\s*-\s*(frente|reverso)\.jpe?g$/i, '').replace(/\.jpe?g$/i, '') + '.pdf';
+  var carpeta = archivos[0].getParents().next();
+  var pdf = carpeta.createFile(Utilities.newBlob(pdfDeJpegs_(imgs), 'application/pdf', nombre));
+  archivos.forEach(function (a) { try { a.setTrashed(true); } catch (e) { /* queda la foto */ } });
+  return pdf.getId();
+}
+
+/** Ancho y alto de un JPEG (marcador SOF). */
+function medidasJpeg_(b) {
+  var u = function (k) { return b[k] & 255; };
+  if (u(0) !== 0xFF || u(1) !== 0xD8) return null;
+  var k = 2;
+  while (k + 9 < b.length) {
+    if (u(k) !== 0xFF) { k++; continue; }
+    var marca = u(k + 1);
+    if (marca === 0xD8 || marca === 0x01 || (marca >= 0xD0 && marca <= 0xD7)) { k += 2; continue; }
+    var largo = (u(k + 2) << 8) + u(k + 3);
+    if ((marca >= 0xC0 && marca <= 0xCF) && marca !== 0xC4 && marca !== 0xC8 && marca !== 0xCC) {
+      return { h: (u(k + 5) << 8) + u(k + 6), w: (u(k + 7) << 8) + u(k + 8), c: u(k + 9) };
+    }
+    k += 2 + largo;
+  }
+  return null;
+}
+
+/** PDF de una hoja A4 con las fotos una debajo de otra (igual al que sube la extensión al Cardex). */
+function pdfDeJpegs_(imgs) {
+  var partes = [], offs = [], largo = 0;
+  var push = function (x) {
+    var arr = typeof x === 'string' ? Utilities.newBlob(x).getBytes() : x;
+    partes.push(arr); largo += arr.length;
+  };
+  var obj = function (n, cuerpo) { offs[n] = largo; push(n + ' 0 obj\n'); if (typeof cuerpo === 'string') push(cuerpo); else cuerpo(); push('\nendobj\n'); };
+  var W = 595, H = 842, M = 28, G = 18;
+  var altoMax = H - 2 * M - G * (imgs.length - 1);
+  var prop = imgs.reduce(function (t, im) { return t + im.h / im.w; }, 0);
+  var ancho = Math.min(W - 2 * M, altoMax / prop);
+  var y = H - M, dibujo = '', recursos = '';
+  imgs.forEach(function (im, i) {
+    var alto = ancho * im.h / im.w, x = (W - ancho) / 2;
+    y -= alto;
+    dibujo += 'q ' + ancho.toFixed(2) + ' 0 0 ' + alto.toFixed(2) + ' ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' cm /Im' + i + ' Do Q\n';
+    recursos += '/Im' + i + ' ' + (5 + i) + ' 0 R ';
+    y -= G;
+  });
+  push('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << ' + recursos + '>> >> /Contents 4 0 R >>');
+  obj(4, '<< /Length ' + dibujo.length + ' >>\nstream\n' + dibujo + 'endstream');
+  imgs.forEach(function (im, i) {
+    obj(5 + i, function () {
+      push('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /' + (im.gris ? 'DeviceGray' : 'DeviceRGB') + ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bytes.length + ' >>\nstream\n');
+      push(im.bytes); push('\nendstream');
+    });
+  });
+  var total = 5 + imgs.length, xref = largo, t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  for (var k = 1; k < total; k++) t += ('0000000000' + offs[k]).slice(-10) + ' 00000 n \n';
+  push(t + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+  var todo = [];
+  partes.forEach(function (p) { for (var j = 0; j < p.length; j++) todo.push(p[j]); });
+  return todo;
 }
 
 /** Cuántos datos clave salieron (para saber si vale la pena probar la foto girada). */
