@@ -1,15 +1,14 @@
-/**
- * Check-in de la Bitácora Masaya — la parte que guarda en Drive.
- *
- * La pantalla está dentro de la bitácora (#/checkin). Este Apps Script solo:
- *  1. Comprueba con la bitácora quién llama y si tiene el módulo Check-in en ese hotel
- *     (el mismo inicio de sesión de la bitácora; ya no hay PIN aparte).
- *  2. Guarda las fotos en la carpeta de la recepción: AÑO / MES / DÍA.
- *  3. Lee el documento GRATIS con el OCR de Google Drive (ver Lector.gs).
- *  4. Guarda un .txt con los datos finales en la misma carpeta, como registro junto a las fotos.
- * Los datos para copiar a NewHotel viajan del celular al PC por la bitácora (tabla checkins, se borran solos).
- * En la bitácora (Supabase) no queda ningún dato ni foto del huésped.
- */
+// ===== Check-in: copiar desde esta línea hasta el final =====
+// Check-in de la Bitácora Masaya — la parte que guarda en Drive.
+//
+// La pantalla está dentro de la bitácora (#/checkin). Este Apps Script solo:
+//  1. Comprueba con la bitácora quién llama y si tiene el módulo Check-in en ese hotel
+//     (el mismo inicio de sesión de la bitácora; ya no hay PIN aparte).
+//  2. Guarda las fotos en la carpeta de la recepción: AÑO / MES / DÍA.
+//  3. Lee el documento GRATIS con el OCR de Google Drive (ver Lector.gs).
+//  4. Guarda un .txt con los datos finales en la misma carpeta, como registro junto a las fotos.
+// Los datos para copiar a NewHotel viajan del celular al PC por la bitácora (tabla checkins, se borran solos).
+// En la bitácora (Supabase) no queda ningún dato ni foto del huésped.
 
 var TIPOS_PERMITIDOS = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 var MAX_BYTES_ARCHIVO = 6 * 1024 * 1024; // 6 MB por archivo, ya comprimido
@@ -421,3 +420,5 @@ function probarCarpetas() {
     Logger.log(h.nombre + ' → ' + c.getName() + ' ' + c.getUrl());
   });
 }
+
+// ===== Fin del Código del check-in =====
